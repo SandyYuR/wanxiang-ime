@@ -22,11 +22,13 @@
             android:layout_height="56dp"
             android:background="?attr/colorSurface"
             app:collapsedTitleTextAppearance="?attr/textAppearanceTitleLarge"
+            app:collapsedTitleTextColor="?attr/colorOnSurface"
             app:contentScrim="?attr/colorSurface"
             app:expandedTitleGravity="bottom|start"
             app:expandedTitleMarginBottom="8dp"
             app:expandedTitleMarginStart="24dp"
             app:expandedTitleTextAppearance="?attr/textAppearanceHeadlineSmall"
+            app:expandedTitleTextColor="?attr/colorOnSurface"
             app:titleEnabled="false"
             app:toolbarId="@id/toolbar">
 
