@@ -4,6 +4,9 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+
 import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
@@ -13,7 +16,6 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.ui.common.SettingsUiActivity
 import com.google.android.material.appbar.MaterialToolbar as Toolbar
 import androidx.core.view.ViewCompat
@@ -53,7 +55,7 @@ class TextKeyboardLayoutProfileManagerActivity : SettingsUiActivity() {
         expanded.addAll(savedInstanceState?.getStringArrayList("expanded") ?: listOf(activeProfile()))
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val toolbar = Toolbar(this).apply {
-            setBackgroundColor(settingsColor(com.google.android.material.R.attr.colorSurfaceContainer))
+            setBackgroundColor(settingsColor(com.google.android.material.R.attr.colorSurface))
             setTitleTextColor(settingsColor(android.R.attr.textColorPrimary))
             elevation = 0f
         }
@@ -144,10 +146,10 @@ class TextKeyboardLayoutProfileManagerActivity : SettingsUiActivity() {
             ))
         val labels = profiles.map { display(it) }.toTypedArray()
         val checked = profiles.indexOf(current).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
+        SettingsChoiceDialogBuilder(this)
             .setTitle(R.string.text_keyboard_layout_file_select_title)
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                val target = profiles.getOrNull(which) ?: return@setSingleChoiceItems
+            .setSettingsChoices(labels, checked) { dialog, which ->
+                val target = profiles.getOrNull(which) ?: return@setSettingsChoices
                 AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.setValue(target)
                 ConfigProviders.provider = ConfigProviders.provider
                 selected = target
@@ -168,8 +170,8 @@ class TextKeyboardLayoutProfileManagerActivity : SettingsUiActivity() {
                 background = android.graphics.drawable.GradientDrawable().apply {
                     setColor(settingsColor(if (isCollapsed && profile.name == selected)
                         com.google.android.material.R.attr.colorSecondaryContainer else
-                        com.google.android.material.R.attr.colorSurfaceBright))
-                    cornerRadius = dp(20).toFloat()
+                        com.google.android.material.R.attr.colorSurfaceContainerLow))
+                    cornerRadius = dp(12).toFloat()
                 }
                 clipToOutline = true
                 setPadding(0, 0, 0, if (isCollapsed) 0 else dp(8))

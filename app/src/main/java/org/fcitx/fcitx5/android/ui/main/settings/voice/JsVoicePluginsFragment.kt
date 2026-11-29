@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.ui.main.settings.voice
 
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+
 import android.net.Uri
 import android.app.Activity
 import android.os.Bundle
@@ -162,9 +165,9 @@ class JsVoicePluginsFragment : PaddingPreferenceFragment() {
         val apps = JsAppSelection.available().sortedWith(compareBy({ it.first.label }, { it.second.label }, { it.first.id }))
         val current = JsAppSelection.preferred()
         val selected = apps.indexOfFirst { it.first.id == current?.first?.id && it.second.id == current?.second?.id }
-        MaterialAlertDialogBuilder(requireContext())
+        SettingsChoiceDialogBuilder(requireContext())
             .setTitle(R.string.js_app_preferred)
-            .setSingleChoiceItems(apps.map { (spec, app) -> "${app.label}\n${spec.label} (${spec.id})" }.toTypedArray(), selected) { dialog, index ->
+            .setSettingsChoices(apps.map { (spec, app) -> "${app.label}\n${spec.label} (${spec.id})" }.toTypedArray(), selected) { dialog, index ->
                 val (spec, app) = apps[index]
                 if (!JsAppSelection.select(spec.id, app.id)) toast(getString(R.string.js_app_selection_failed))
                 dialog.dismiss()

@@ -4,6 +4,9 @@
  */
 package org.fcitx.fcitx5.android.ui.main.modified
 
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setChoiceHint
+
 import android.content.Context
 import android.view.View
 import androidx.appcompat.app.AlertDialog
@@ -14,16 +17,21 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 internal fun PreferenceDialogFragmentCompat.materialDialog(
     createView: (Context) -> View?,
     bindView: (View) -> Unit,
-    prepare: (AlertDialog.Builder) -> Unit
+    prepare: (AlertDialog.Builder) -> Unit,
+    choiceDialog: Boolean = false,
 ): AlertDialog {
     val pref = preference
-    val builder = MaterialAlertDialogBuilder(requireContext())
+    val builder = (if (choiceDialog) SettingsChoiceDialogBuilder(requireContext())
+        else MaterialAlertDialogBuilder(requireContext()))
         .setTitle(pref.dialogTitle)
         .setIcon(pref.dialogIcon)
         .setPositiveButton(pref.positiveButtonText, this)
         .setNegativeButton(pref.negativeButtonText, this)
     val content = createView(builder.context)
-    if (content == null) builder.setMessage(pref.dialogMessage) else {
+    if (content == null) {
+        if (choiceDialog) pref.dialogMessage?.takeIf { it.isNotBlank() }?.let { builder.setChoiceHint(it) }
+        else builder.setMessage(pref.dialogMessage)
+    } else {
         bindView(content)
         builder.setView(content)
     }

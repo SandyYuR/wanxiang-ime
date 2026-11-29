@@ -4,6 +4,9 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 import android.Manifest
@@ -100,9 +103,9 @@ internal class RimeRestoreDestinationPicker(private val fragment: Fragment) {
                 fragment.getString(R.string.rime_restore_other),
                 fragment.getString(R.string.rime_restore_app)
             )
-            val dialog = MaterialAlertDialogBuilder(fragment.requireContext())
+            val dialog = SettingsChoiceDialogBuilder(fragment.requireContext())
                 .setTitle(fragment.getString(R.string.rime_restore_profile_title, name))
-                .setSingleChoiceItems(options, initial) { _, which -> selected = which }
+                .setSettingsChoices(options, initial) { _, which -> selected = which }
                 .setPositiveButton(android.R.string.ok) { _, _ -> if (continuation.isActive) continuation.resume(selected) }
                 .setNegativeButton(android.R.string.cancel) { _, _ -> if (continuation.isActive) continuation.resume(null) }
                 .setOnCancelListener { if (continuation.isActive) continuation.resume(null) }

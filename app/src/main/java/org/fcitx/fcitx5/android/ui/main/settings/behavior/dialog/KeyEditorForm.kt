@@ -4,6 +4,9 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog
 
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorUi
@@ -14,7 +17,6 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
@@ -1426,13 +1428,13 @@ class KeyEditorForm(
             ?.removePrefix(THEME_COLOR_REF_PREFIX)
         val checkedIndex = availableTokens.indexOfFirst { it.token == currentToken }
 
-        MaterialAlertDialogBuilder(this)
+        SettingsChoiceDialogBuilder(this)
             .setTitle(R.string.text_keyboard_layout_key_color_mode_theme_key_pick)
-            .setSingleChoiceItems(
-                ThemeColorTokenPreviewAdapter(this, availableTokens, theme),
-                checkedIndex
+            .setSettingsChoices(
+                availableTokens.map { it.displayName }.toTypedArray(), checkedIndex,
+                swatches = availableTokens.map { it.resolver(theme) },
             ) { dialog, which ->
-                val token = availableTokens.getOrNull(which)?.token ?: return@setSingleChoiceItems
+                val token = availableTokens.getOrNull(which)?.token ?: return@setSettingsChoices
                 persistCurrentDraft()
                 setColorOverride(field, null, "$THEME_COLOR_REF_PREFIX$token")
                 dialog.dismiss()
@@ -1535,53 +1537,6 @@ class KeyEditorForm(
         return themeColorTokens.firstOrNull { it.token == token }?.displayName
             ?: token.replace(Regex("([a-z])([A-Z])"), "$1 $2")
     }
-
-    private class ThemeColorTokenPreviewAdapter(
-        private val context: android.content.Context,
-        private val tokens: List<ThemeColorToken>,
-        private val theme: org.fcitx.fcitx5.android.data.theme.Theme
-    ) : BaseAdapter() {
-        override fun getCount(): Int = tokens.size
-        override fun getItem(position: Int): Any = tokens[position]
-        override fun getItemId(position: Int): Long = position.toLong()
-
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val row = (convertView as? LinearLayout) ?: LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
-                val colorPreview = View(context).apply {
-                    layoutParams = LinearLayout.LayoutParams(context.dp(20), context.dp(20))
-                }
-                val nameText = TextView(context).apply {
-                    setTextColor(context.settingsColor(android.R.attr.textColorPrimary))
-                    textSize = 14f
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        marginStart = context.dp(12)
-                    }
-                }
-                addView(colorPreview)
-                addView(nameText)
-                tag = ThemeColorTokenRowHolder(colorPreview, nameText)
-            }
-            val holder = row.tag as ThemeColorTokenRowHolder
-            val token = tokens[position]
-            holder.colorPreview.background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = context.dp(4).toFloat()
-                setColor(token.resolver(theme))
-            }
-            holder.nameText.text = token.displayName
-            return row
-        }
-    }
-
-    private data class ThemeColorTokenRowHolder(
-        val colorPreview: View,
-        val nameText: TextView
-    )
 
     private fun formatMonetResourceName(resourceName: String): String {
         return resourceName.removePrefix("system_").replace("_", " ")

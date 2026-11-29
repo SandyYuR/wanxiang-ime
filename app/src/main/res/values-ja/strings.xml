@@ -6,7 +6,8 @@
     <string name="input_methods">インプットメソッド</string>
     <string name="rime_settings">Rime 設定</string>
     <string name="settings_home_category_rime_engine">Rime エンジン</string>
-    <string name="settings_home_rime_engine_summary">入力スキーム、デプロイ、ユーザー辞書</string>
+    <string name="settings_home_rime_engine_summary">エンジンの種類、デプロイ、ユーザー辞書</string>
+    <string name="settings_home_input_schemes_summary">スキームの有効化と入力方式の設定</string>
     <string name="settings_home_rime_scheme_updates_summary">万象アップデートとカスタム入力スキームの更新</string>
     <string name="rime_input_types">入力タイプ</string>
     <string name="rime_input_types_evo_only">librime-evo エンジンでのみ使用できます</string>
@@ -18,7 +19,7 @@
     <string name="rime_input_types_failed">入力タイプの切り替えに失敗しました</string>
     <string name="rime_schema_current">現在のスキーム</string>
     <string name="rime_input_types_for_scheme">入力タイプ · %1$s</string>
-    <string name="rime_schema_selector_title">有効な入力スキーム</string>
+    <string name="rime_schema_selector_title">入力スキーム</string>
 
     <string name="addons">アドオン</string>
     <string name="conf">設定</string>

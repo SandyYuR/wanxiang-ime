@@ -5,9 +5,12 @@
 
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+import org.fcitx.fcitx5.android.ui.common.setChoiceHint
+
 import org.fcitx.fcitx5.android.utils.readBounded
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContracts
@@ -100,10 +103,10 @@ class SymbolSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().
             if (it == UserConfigFiles.SYMBOL_CATALOG_BUILTIN) builtin else it
         }.toTypedArray()
 
-        MaterialAlertDialogBuilder(ctx)
+        SettingsChoiceDialogBuilder(ctx)
             .setTitle(catalogTitleRes(type))
-            .setSingleChoiceItems(labels, options.indexOf(current).coerceAtLeast(0)) { dialog, which ->
-                val selected = options.getOrNull(which) ?: return@setSingleChoiceItems
+            .setSettingsChoices(labels, options.indexOf(current).coerceAtLeast(0)) { dialog, which ->
+                val selected = options.getOrNull(which) ?: return@setSettingsChoices
                 applySelection(type, selected)
                 dialog.dismiss()
             }
@@ -111,7 +114,7 @@ class SymbolSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().
                 pendingImportType = type
                 importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
             }
-            .setMessage(
+            .setChoiceHint(
                 getString(
                     R.string.symbol_catalog_dir_hint,
                     UserConfigFiles.symbolCatalogDir(type.subDir)?.absolutePath ?: ""

@@ -4,14 +4,14 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurfaceContainer"
+    android:background="?attr/colorSurface"
     android:orientation="vertical"
     tools:context=".ui.setup.SetupActivity">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:minHeight="64dp"
+        android:minHeight="56dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="24dp"
@@ -29,7 +29,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/skip_button"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/Widget.FcitxSettings.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
@@ -84,7 +84,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/prev_button"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/Widget.FcitxSettings.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
@@ -97,11 +97,11 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/next_button"
-            style="@style/Widget.Material3.Button.TonalButton"
+            style="@style/Widget.FcitxSettings.Button.Tonal"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minWidth="108dp"
-            android:minHeight="56dp"
+            android:minHeight="48dp"
             android:text="@string/next" />
     </LinearLayout>
 </LinearLayout>

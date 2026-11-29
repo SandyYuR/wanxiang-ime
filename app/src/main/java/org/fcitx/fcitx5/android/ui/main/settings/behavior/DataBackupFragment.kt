@@ -34,6 +34,7 @@ import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
 import org.fcitx.fcitx5.android.ui.common.ProgressBarDialogIndeterminate
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.utils.addPreference
+import org.fcitx.fcitx5.android.utils.setSettingsIcon
 import org.fcitx.fcitx5.android.utils.buildDocumentsProviderIntent
 import org.fcitx.fcitx5.android.utils.buildPrimaryStorageIntent
 import org.fcitx.fcitx5.android.utils.importErrorDialog
@@ -301,7 +302,7 @@ class DataBackupFragment : PaddingPreferenceFragment() {
             })
             operationPreference = Preference(ctx).apply {
                 isPersistent = false
-                isIconSpaceReserved = false
+                setSettingsIcon(R.drawable.ic_baseline_info_24)
                 isSingleLineTitle = false
                 setTitle(R.string.ui_backup_ready)
                 isSelectable = false
@@ -312,6 +313,7 @@ class DataBackupFragment : PaddingPreferenceFragment() {
             })
             addPreference(
                 R.string.browse_user_data_dir,
+                icon = R.drawable.ic_settings_folder,
                 onClick = {
                     try {
                         ctx.startActivity(buildDocumentsProviderIntent())
@@ -327,10 +329,10 @@ class DataBackupFragment : PaddingPreferenceFragment() {
                     }
                 }) else null
             )
-            addPreference(R.string.export_user_data) {
+            addPreference(R.string.export_user_data, icon = R.drawable.ic_settings_upload) {
                 beginExport()
             }
-            addPreference(R.string.import_user_data) {
+            addPreference(R.string.import_user_data, icon = R.drawable.ic_settings_archive_import) {
                 if (!importInProgress && !exportInProgress && pendingExportArchive == null) importLauncher.launch("*/*")
             }
         }

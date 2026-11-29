@@ -37,12 +37,7 @@ public final class PaletteGenerator {
       new Palette("graphite", 0xff59646b, 0xff92704b));
 
   private static final List<Recipe> RECIPES = List.of(
-      new Recipe("cmf2026", SpecVersion.SPEC_2026, SchemeKind.CMF),
-      new Recipe("tonal2025", SpecVersion.SPEC_2025, SchemeKind.TONAL),
-      new Recipe("vibrant2025", SpecVersion.SPEC_2025, SchemeKind.VIBRANT),
-      new Recipe("neutral2025", SpecVersion.SPEC_2025, SchemeKind.NEUTRAL),
-      new Recipe("expressive2025", SpecVersion.SPEC_2025, SchemeKind.EXPRESSIVE),
-      new Recipe("classic2021", SpecVersion.SPEC_2021, SchemeKind.TONAL));
+      new Recipe("neutral2025", SpecVersion.SPEC_2025, SchemeKind.NEUTRAL));
 
   private enum SchemeKind { CMF, TONAL, VIBRANT, NEUTRAL, EXPRESSIVE }
   private record Recipe(String id, SpecVersion spec, SchemeKind kind) {}

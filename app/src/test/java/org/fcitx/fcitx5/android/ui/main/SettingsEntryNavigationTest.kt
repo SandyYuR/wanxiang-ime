@@ -122,10 +122,19 @@ class SettingsEntryNavigationTest {
         assertEquals(
             listOf(
                 activity.getString(R.string.rime_settings),
+                activity.getString(R.string.rime_schema_selector_title),
                 activity.getString(R.string.wanxiang_group)
             ),
             rimeEngine.entries().map { it.title }
         )
+        val schemes = rimeEngine.find(activity.getString(R.string.rime_schema_selector_title))
+        assertNotNull(schemes.icon)
+        assertEquals(activity.getString(R.string.settings_home_input_schemes_summary), schemes.summary)
+        val indexedSchemes = SettingsSearchIndex.entries(activity).single {
+            it.titleRes == R.string.rime_schema_selector_title
+        }
+        assertEquals(SettingsRoute.MultiSelect(activity.getString(R.string.rime_schema_selector_title),
+            "rime", "schema-selector", "Items", 1), indexedSchemes.route)
         rimeEngine.find(activity.getString(R.string.wanxiang_group)).performClick()
         val group = current() as RimeSchemeUpdatesFragment
         val bundledAvailable = org.fcitx.fcitx5.android.data.BundledWanxiang.available(activity)

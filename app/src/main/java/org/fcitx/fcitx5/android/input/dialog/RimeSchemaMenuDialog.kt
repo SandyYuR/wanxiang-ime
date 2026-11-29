@@ -4,9 +4,12 @@
  */
 package org.fcitx.fcitx5.android.input.dialog
 
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+import org.fcitx.fcitx5.android.ui.common.ChoiceWidth
+
 import androidx.appcompat.app.AlertDialog
 import android.content.Context
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
 import org.fcitx.fcitx5.android.core.FcitxAPI
@@ -32,8 +35,7 @@ object RimeSchemaMenuDialog {
     ): AlertDialog {
         val inputSession = fcitx.inputSession
         val themed = SettingsUiPreferences.themedContext(context, SettingsUiPreferences.read(context))
-        val builder = MaterialAlertDialogBuilder(themed)
-        val dialogContext = builder.context
+        val builder = SettingsChoiceDialogBuilder(themed, ChoiceWidth(220, 340))
         val actions =
             runCatching { fcitx.statusArea() }
                 .onFailure { Timber.w(it, "Failed to resolve rime schema menu") }
@@ -42,19 +44,15 @@ object RimeSchemaMenuDialog {
         val selected = SubModeManager.resolveSelectedSchemaAction(actions)
         // The frontend's "abc" label is an input mode, not the selected Rime schema.
         val enabledIndex = entries.indexOfFirst { it.second == selected }
-        lateinit var dialog: AlertDialog
-        val root = buildSchemaMenuChoices(dialogContext, entries, enabledIndex) { actionId ->
-            if (canSelect()) service.postFcitxJob {
-                if (withContext(Dispatchers.Main.immediate) { canSelect() }) {
-                    activateSchemaActionIfCurrent(actionId, inputSession)
+        return builder.setTitle(R.string.rime_schema_menu)
+            .setSettingsChoices(entries.map { it.first }.toTypedArray(), enabledIndex) { dialog, index ->
+                val actionId = entries[index].second
+                if (canSelect()) service.postFcitxJob {
+                    if (withContext(Dispatchers.Main.immediate) { canSelect() }) {
+                        activateSchemaActionIfCurrent(actionId, inputSession)
+                    }
                 }
-            }
-            dialog.dismiss()
-        }
-        dialog = builder
-            .setTitle(R.string.rime_schema_menu)
-            .setView(root)
-            .create()
-        return dialog
+                dialog.dismiss()
+            }.create()
     }
 }

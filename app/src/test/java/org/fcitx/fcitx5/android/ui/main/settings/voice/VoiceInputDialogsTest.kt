@@ -101,6 +101,8 @@ class VoiceInputDialogsTest {
         assertTrue(targetIndex >= 0)
         var selected: String? = null
         val dialog = VoiceInputPickerDialog.build(context) { selected = it }.apply { show() }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, dialog.listView.firstVisiblePosition)
         assertEquals(choices.indexOfFirst { it.id == JsVoiceProviders.QWEN_ASR_ID }, dialog.listView.checkedItemPosition)
         dialog.listView.performItemClick(null, targetIndex, targetIndex.toLong())
         assertEquals(JsVoiceProviders.TENCENT_ASR_ID, selected)
@@ -113,7 +115,7 @@ class VoiceInputDialogsTest {
         assertEquals(JsVoiceProviders.TENCENT_ASR_ID, AppPrefs.getInstance().keyboard.preferredVoiceInput.getValue())
     }
 
-    @Test fun pickerRadioColorsFollowMaterialRolesInLightAndDarkMode() {
+    @Test fun pickerCheckmarkFollowsSharedChoiceColorsInLightAndDarkMode() {
         val context = controller.get()
         val original = SettingsUiPreferences.read(context)
         try {
@@ -127,8 +129,8 @@ class VoiceInputDialogsTest {
                     val unchecked = tint.getColorForState(intArrayOf(android.R.attr.state_enabled), Color.MAGENTA)
                     val checked = tint.getColorForState(intArrayOf(android.R.attr.state_enabled,
                         android.R.attr.state_checked), Color.MAGENTA)
-                    assertEquals(mode, MaterialColors.getColor(row, com.google.android.material.R.attr.colorOnSurfaceVariant), unchecked)
-                    assertEquals(mode, MaterialColors.getColor(row, androidx.appcompat.R.attr.colorPrimary), checked)
+                    assertEquals(mode, Color.TRANSPARENT, unchecked)
+                    assertEquals(mode, MaterialColors.getColor(row, com.google.android.material.R.attr.colorOnSecondaryContainer), checked)
                     assertNotEquals(mode, Color.MAGENTA, unchecked)
                     assertNotEquals(mode, unchecked, checked)
                     // Recycled rows must keep the stateful tint, rather than one flat checked color.

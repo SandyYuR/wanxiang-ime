@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.ui.main.settings.im
 import android.content.Intent
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
+import androidx.preference.PreferenceCategory
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.RawConfig
@@ -15,6 +16,7 @@ import org.fcitx.fcitx5.android.ui.main.modified.MySwitchPreference
 import org.fcitx.fcitx5.android.ui.main.settings.FcitxPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.utils.lazyRoute
+import org.fcitx.fcitx5.android.utils.setSettingsIcon
 import org.fcitx.fcitx5.android.utils.setup
 
 class InputMethodConfigFragment : FcitxPreferenceFragment() {
@@ -49,27 +51,72 @@ class InputMethodConfigFragment : FcitxPreferenceFragment() {
                 getString(R.string.rime_engine_variants_summary)) {
                 startActivity(Intent(requireContext(), RimeEngineManagerActivity::class.java))
             }
+            setSettingsIcon(R.drawable.ic_baseline_code_24)
             widgetLayoutResource = R.layout.preference_settings_navigation
         })
     }
 
     /**
      * 「中州韵」页由引擎的 `desc` 树生成，本应用自己的条目在引擎配置项之后追加。
-     * 「输入类型」已迁到「启用的输入方案」页，按方案逐个调整；这里只保留仅对 Rime 生效的
+     * 「输入方案」已提升至设置首页，按方案逐个调整；这里只保留仅对 Rime 生效的
      * 「密码框是否交给 Rime」开关。
      */
     override fun postDecoratePreferenceScreen(screen: PreferenceScreen) {
         if (args.uniqueName != RIME_UNIQUE_NAME) return
+        // The frontend owns the top-level scheme entry; keep the engine API, not a duplicate row.
+        screen.findPreference<Preference>("SchemaSelector")?.let(screen::removePreference)
+        // Engine-provided entries are keyed by descriptor name, not localized titles.
+        // Only decorate this page; do not alter their listeners or summary providers.
+        for (index in 0 until screen.preferenceCount) {
+            val preference = screen.getPreference(index)
+            val icon = when (preference.key) {
+                "PreeditMode" -> R.drawable.ic_baseline_text_format_24
+                "UserDataDir" -> R.drawable.ic_settings_folder
+                "DataDirManager" -> R.drawable.ic_settings_folder_manage
+                "ImportProfile" -> R.drawable.ic_settings_archive_import
+                "DeployAction" -> R.drawable.ic_baseline_rotate_right_24
+                "SynchronizeAction" -> R.drawable.ic_baseline_sync_24
+                else -> continue
+            }
+            preference.setSettingsIcon(icon)
+            if (preference.key in setOf("UserDataDir", "DataDirManager", "ImportProfile")) {
+                preference.widgetLayoutResource = R.layout.preference_settings_navigation
+            }
+        }
         val pref = AppPrefs.getInstance().keyboard.allowImeInPasswordFields
         val switch = MySwitchPreference(requireContext()).apply {
             key = pref.key
             setTitle(R.string.allow_ime_in_password_fields)
             setSummary(R.string.allow_ime_in_password_fields_summary)
             setDefaultValue(pref.defaultValue)
-            isIconSpaceReserved = false
+            setSettingsIcon(R.drawable.ic_settings_password)
             isSingleLineTitle = false
         }
         screen.addPreference(switch)
+        // Group the known Rime screen without hiding extra descriptors from other engines.
+        val sections = listOf(
+            R.string.settings_rime_section_engine to setOf("rime_engine_variants", "PreeditMode"),
+            R.string.settings_rime_section_data to setOf("UserDataDir", "DataDirManager", "ImportProfile"),
+            R.string.settings_rime_section_maintenance to setOf("DeployAction", "SynchronizeAction", pref.key)
+        )
+        val items = (0 until screen.preferenceCount).map(screen::getPreference)
+        if (items.none { it.key == "PreeditMode" } ||
+            items.any { item -> sections.none { item.key in it.second } }) return
+        screen.removeAll()
+        sections.forEachIndexed { index, (title, keys) ->
+            val members = items.filter { it.key in keys }
+            if (members.isEmpty()) return@forEachIndexed
+            val category = PreferenceCategory(screen.context).apply {
+                setTitle(title)
+                order = index
+                isIconSpaceReserved = false
+            }
+            screen.addPreference(category)
+            members.forEachIndexed { position, item ->
+                item.order = position
+                category.addPreference(item)
+            }
+        }
     }
 
     companion object {

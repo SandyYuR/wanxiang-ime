@@ -4,6 +4,13 @@
     <!-- Bridge legacy platform color lookups used by existing settings editors to Material 3 roles. -->
     <style name="Theme.FcitxSettings.Base" parent="Theme.Material3Expressive.DynamicColors.DayNight.NoActionBar">
         <item name="textInputStyle">@style/Widget.FcitxSettings.TextField</item>
+        <item name="materialButtonStyle">@style/Widget.FcitxSettings.Button</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.FcitxSettings.Dialog</item>
+        <item name="popupMenuStyle">@style/Widget.FcitxSettings.PopupMenu</item>
+        <item name="android:popupMenuStyle">@style/Widget.FcitxSettings.PopupMenu</item>
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.FcitxSettings.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.FcitxSettings.Medium</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.FcitxSettings.Large</item>
         <item name="preferenceTheme">@style/ThemeOverlay.FcitxSettings.Preferences</item>
         <item name="preferenceStyle">@style/Preference.FcitxSettings</item>
         <item name="preferenceScreenStyle">@style/Preference.FcitxSettings.Screen</item>
@@ -13,7 +20,7 @@
         <item name="switchPreferenceCompatStyle">@style/Preference.FcitxSettings.Switch</item>
         <item name="checkBoxPreferenceStyle">@style/Preference.FcitxSettings.CheckBox</item>
         <item name="toolbarStyle">@style/Widget.FcitxSettings.Toolbar</item>
-        <item name="android:windowBackground">?attr/colorSurfaceContainer</item>
+        <item name="android:windowBackground">?attr/colorSurface</item>
         <item name="android:statusBarColor">?attr/colorSurface</item>
         <item name="android:navigationBarColor">?attr/colorSurface</item>
         <item name="android:windowLightStatusBar">true</item>
@@ -42,6 +49,13 @@
 
     <style name="Theme.FcitxSettings.Base.Light" parent="Theme.Material3Expressive.Light.NoActionBar">
         <item name="textInputStyle">@style/Widget.FcitxSettings.TextField</item>
+        <item name="materialButtonStyle">@style/Widget.FcitxSettings.Button</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.FcitxSettings.Dialog</item>
+        <item name="popupMenuStyle">@style/Widget.FcitxSettings.PopupMenu</item>
+        <item name="android:popupMenuStyle">@style/Widget.FcitxSettings.PopupMenu</item>
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.FcitxSettings.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.FcitxSettings.Medium</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.FcitxSettings.Large</item>
         <item name="preferenceTheme">@style/ThemeOverlay.FcitxSettings.Preferences</item>
         <item name="preferenceStyle">@style/Preference.FcitxSettings</item>
         <item name="preferenceScreenStyle">@style/Preference.FcitxSettings.Screen</item>
@@ -51,7 +65,7 @@
         <item name="switchPreferenceCompatStyle">@style/Preference.FcitxSettings.Switch</item>
         <item name="checkBoxPreferenceStyle">@style/Preference.FcitxSettings.CheckBox</item>
         <item name="toolbarStyle">@style/Widget.FcitxSettings.Toolbar</item>
-        <item name="android:windowBackground">?attr/colorSurfaceContainer</item>
+        <item name="android:windowBackground">?attr/colorSurface</item>
         <item name="android:statusBarColor">?attr/colorSurface</item>
         <item name="android:navigationBarColor">?attr/colorSurface</item>
         <item name="android:windowLightStatusBar">true</item>
@@ -80,6 +94,13 @@
 
     <style name="Theme.FcitxSettings.Base.Dark" parent="Theme.Material3Expressive.Dark.NoActionBar">
         <item name="textInputStyle">@style/Widget.FcitxSettings.TextField</item>
+        <item name="materialButtonStyle">@style/Widget.FcitxSettings.Button</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.FcitxSettings.Dialog</item>
+        <item name="popupMenuStyle">@style/Widget.FcitxSettings.PopupMenu</item>
+        <item name="android:popupMenuStyle">@style/Widget.FcitxSettings.PopupMenu</item>
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.FcitxSettings.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.FcitxSettings.Medium</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.FcitxSettings.Large</item>
         <item name="preferenceTheme">@style/ThemeOverlay.FcitxSettings.Preferences</item>
         <item name="preferenceStyle">@style/Preference.FcitxSettings</item>
         <item name="preferenceScreenStyle">@style/Preference.FcitxSettings.Screen</item>
@@ -89,7 +110,7 @@
         <item name="switchPreferenceCompatStyle">@style/Preference.FcitxSettings.Switch</item>
         <item name="checkBoxPreferenceStyle">@style/Preference.FcitxSettings.CheckBox</item>
         <item name="toolbarStyle">@style/Widget.FcitxSettings.Toolbar</item>
-        <item name="android:windowBackground">?attr/colorSurfaceContainer</item>
+        <item name="android:windowBackground">?attr/colorSurface</item>
         <item name="android:statusBarColor">?attr/colorSurface</item>
         <item name="android:navigationBarColor">?attr/colorSurface</item>
         <item name="android:windowLightStatusBar">false</item>

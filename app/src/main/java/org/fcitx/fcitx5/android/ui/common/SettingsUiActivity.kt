@@ -110,7 +110,7 @@ abstract class SettingsUiActivity : AppCompatActivity() {
         applyWindowTheme()
         if (floatingSettingsWindow) {
             val shape = ShapeAppearanceModel.builder()
-                .setAllCornerSizes(28f * resources.displayMetrics.density).build()
+                .setAllCornerSizes(12f * resources.displayMetrics.density).build()
             window.setBackgroundDrawable(MaterialShapeDrawable(shape).apply {
                 fillColor = ColorStateList.valueOf(settingsColor(com.google.android.material.R.attr.colorSurfaceContainerHigh))
             })
@@ -120,7 +120,7 @@ abstract class SettingsUiActivity : AppCompatActivity() {
             window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             return
         }
-        window.setBackgroundDrawable(ColorDrawable(settingsColor(com.google.android.material.R.attr.colorSurfaceContainer)))
+        window.setBackgroundDrawable(ColorDrawable(settingsColor(com.google.android.material.R.attr.colorSurface)))
         val bars = if (SettingsUiPreferences.isDark(this)) {
             SystemBarStyle.dark(Color.TRANSPARENT)
         } else {
@@ -164,8 +164,8 @@ abstract class SettingsUiActivity : AppCompatActivity() {
         super.setSupportActionBar(toolbar)
         toolbar ?: return
         toolbar.elevation = 0f
-        toolbar.minimumHeight = (64 * resources.displayMetrics.density).toInt()
-        toolbar.setBackgroundColor(settingsColor(com.google.android.material.R.attr.colorSurfaceContainer))
+        toolbar.minimumHeight = (56 * resources.displayMetrics.density).toInt()
+        toolbar.setBackgroundColor(settingsColor(com.google.android.material.R.attr.colorSurface))
         toolbar.setTitleTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurface))
         toolbar.setSubtitleTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
         (toolbar as? MaterialToolbar)?.setNavigationIconTint(
@@ -176,7 +176,7 @@ abstract class SettingsUiActivity : AppCompatActivity() {
             ViewCompat.setOnApplyWindowInsetsListener(toolbar) { view, insets ->
                 val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
                 view.updatePadding(top = top + statusTop)
-                view.minimumHeight = (64 * resources.displayMetrics.density).toInt() + top + statusTop
+                view.minimumHeight = (56 * resources.displayMetrics.density).toInt() + top + statusTop
                 insets
             }
         }

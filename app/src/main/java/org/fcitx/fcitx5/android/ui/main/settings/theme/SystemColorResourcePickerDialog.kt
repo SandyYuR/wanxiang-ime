@@ -4,19 +4,12 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.theme
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+
 
 import android.content.Context
 import android.os.Build
-import android.view.View
-import android.view.ViewGroup
-import android.widget.BaseAdapter
-import android.widget.LinearLayout
-import android.widget.TextView
-import splitties.dimensions.dp
-import org.fcitx.fcitx5.android.utils.settingsColor
-import splitties.views.backgroundColor
-import splitties.views.setPaddingDp
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.SystemColorResourceId
 import org.fcitx.fcitx5.android.data.theme.ThemeMonet
@@ -68,11 +61,11 @@ object SystemColorResourcePickerDialog {
         val currentIndex = colorItems.indexOfFirst { it.first == currentResource }
             .takeIf { it >= 0 } ?: 0
 
-        val builder = MaterialAlertDialogBuilder(context)
+        val builder = SettingsChoiceDialogBuilder(context)
             .setTitle(R.string.monet_editor_select_color_resource)
-            .setSingleChoiceItems(
-                ColorPreviewAdapter(context, colorItems.map { it.first }, colorItems.map { it.second }),
-                currentIndex
+            .setSettingsChoices(
+                colorItems.map { it.first.resourceId.removePrefix("system_").replace("_", " ") }.toTypedArray(),
+                currentIndex, swatches = colorItems.map { it.second },
             ) { dialog, which ->
                 listener.onColorResourceSelected(colorItems[which].first)
                 dialog.dismiss()
@@ -88,43 +81,4 @@ object SystemColorResourcePickerDialog {
 
         builder.show()
     }
-
-    private class ColorPreviewAdapter(
-        private val context: Context,
-        private val resources: List<SystemColorResourceId>,
-        private val colors: List<Int>
-    ) : BaseAdapter() {
-        override fun getCount(): Int = resources.size
-        override fun getItem(position: Int): Any = resources[position]
-        override fun getItemId(position: Int): Long = position.toLong()
-
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val row = (convertView as? LinearLayout) ?: LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPaddingDp(12, 10, 12, 10)
-                val colorPreview = View(context).apply {
-                    layoutParams = LinearLayout.LayoutParams(context.dp(20), context.dp(20))
-                }
-                val nameText = TextView(context).apply {
-                    setTextColor(context.settingsColor(android.R.attr.textColorPrimary))
-                    textSize = 14f
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        marginStart = context.dp(12)
-                    }
-                }
-                addView(colorPreview)
-                addView(nameText)
-                tag = RowHolder(colorPreview, nameText)
-            }
-            val holder = row.tag as RowHolder
-            holder.colorPreview.backgroundColor = colors[position]
-            holder.nameText.text = resources[position].resourceId.removePrefix("system_").replace("_", " ")
-            return row
-        }
-    }
-
-    private data class RowHolder(val colorPreview: View, val nameText: TextView)
 }

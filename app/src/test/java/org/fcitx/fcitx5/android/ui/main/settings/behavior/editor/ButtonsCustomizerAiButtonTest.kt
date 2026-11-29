@@ -3,6 +3,7 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior.editor
 
 import android.os.Looper
 import android.view.View
+import androidx.appcompat.widget.ListPopupWindow
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.menu.MenuBuilder
 import androidx.recyclerview.widget.RecyclerView
@@ -31,7 +32,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
-import org.robolectric.shadows.ShadowPopupMenu
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
 
@@ -66,14 +66,16 @@ class ButtonsCustomizerAiButtonTest {
     }
 
     @After fun tearDown() {
-        ShadowPopupMenu.getLatestPopupMenu()?.dismiss()
+        controllers.forEach { controller ->
+            ReflectionHelpers.getField<ListPopupWindow?>(controller.get(), "addButtonPopup")?.dismiss()
+        }
         ShadowDialog.getLatestDialog()?.dismiss()
         controllers.reversed().forEach { it.pause().stop().destroy() }
         ConfigProviders.provider = original
     }
 
     private fun open() = Robolectric.buildActivity(ButtonsCustomizerActivity::class.java)
-        .setup().also { controllers += it }.get()
+        .setup().visible().also { controllers += it }.get()
 
     private fun items(activity: ButtonsCustomizerActivity) =
         ReflectionHelpers.getField<List<ListItem>>(activity, "items")
@@ -86,6 +88,33 @@ class ButtonsCustomizerAiButtonTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    /** Inspect the actual shared popup retained by the activity for lifecycle cleanup. */
+    private fun activePopup(activity: ButtonsCustomizerActivity): ListPopupWindow {
+        shadowOf(Looper.getMainLooper()).idle()
+        val popup = requireNotNull(ReflectionHelpers.getField<ListPopupWindow?>(activity, "addButtonPopup"))
+        assertTrue("The shared + menu must be shown", popup.isShowing)
+        return popup
+    }
+
+    private fun popupList(popup: ListPopupWindow) = requireNotNull(popup.listView)
+
+    private fun popupItemIndex(popup: ListPopupWindow, title: CharSequence): Int {
+        val adapter = popupList(popup).adapter
+        return (0 until adapter.count).single {
+            adapter.getItem(it).toString() == title.toString()
+        }
+    }
+
+    private fun clickPopupItem(popup: ListPopupWindow, title: CharSequence) {
+        val list = popupList(popup)
+        val adapter = list.adapter
+        val index = popupItemIndex(popup, title)
+        assertTrue("Popup item should be clickable: $title",
+            list.performItemClick(null, index, adapter.getItemId(index)))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse("The shared popup dismisses after selection", popup.isShowing)
+    }
+
     private fun card(activity: ButtonsCustomizerActivity, predicate: (ListItem) -> Boolean): View {
         val position = items(activity).indexOfFirst(predicate)
         assertTrue("The settings page must expose the requested add control", position >= 0)
@@ -94,7 +123,7 @@ class ButtonsCustomizerAiButtonTest {
         layout(activity)
         val holder = recycler.findViewHolderForAdapterPosition(position)
         assertNotNull("The add control must be bound to an actual settings view", holder)
-        return holder!!.itemView
+        return holder!!.itemView.also { assertTrue("The add control must be attached", it.isAttachedToWindow) }
     }
 
     private fun addFromPlus(section: Section, actionId: String = "ai_assistant",
@@ -105,13 +134,11 @@ class ButtonsCustomizerAiButtonTest {
             if (section == Section.KawaiiBar) it is ListItem.AddButtonPlaceholder
             else it is ListItem.StatusAreaAddButtonPlaceholder
         }.performClick()
-        val popup = ShadowPopupMenu.getLatestPopupMenu()
-        assertNotNull(popup)
-        val action = (0 until popup.menu.size()).map { popup.menu.getItem(it) }
-            .singleOrNull { it.title == activity.getString(labelRes) }
-        assertNotNull("$actionId must appear in the actual + menu", action)
-        assertTrue(shadowOf(popup).onMenuItemClickListener.onMenuItemClick(action!!))
-        popup.dismiss()
+        val menu = activePopup(activity)
+        val actionIndex = popupItemIndex(menu, activity.getString(labelRes))
+        assertTrue("$actionId must appear in the actual + menu", actionIndex >= 0)
+        clickPopupItem(menu, activity.getString(labelRes))
+        menu.dismiss()
         saveAndReopen(activity, section, actionId)
     }
 
@@ -152,10 +179,8 @@ class ButtonsCustomizerAiButtonTest {
     @Test fun toolbarPlusBindsAConcreteJsAppAndPersistsItAfterReopening() {
         val activity = open()
         card(activity) { it is ListItem.AddButtonPlaceholder }.performClick()
-        val popup = ShadowPopupMenu.getLatestPopupMenu()!!
-        val template = (0 until popup.menu.size()).map { popup.menu.getItem(it) }
-            .single { it.title == activity.getString(R.string.js_tools) }
-        assertTrue(shadowOf(popup).onMenuItemClickListener.onMenuItemClick(template))
+        val popup = activePopup(activity)
+        clickPopupItem(popup, activity.getString(R.string.js_tools))
         chooseTranslation(activity)
         popup.dismiss()
         assertFalse(items(activity).filterIsInstance<ListItem.ButtonItem>().any { it.button.id == "js_tools" })
@@ -165,10 +190,8 @@ class ButtonsCustomizerAiButtonTest {
     @Test fun statusAreaPlusBindsAConcreteJsAppAndPersistsItAfterReopening() {
         val activity = open()
         card(activity) { it is ListItem.StatusAreaAddButtonPlaceholder }.performClick()
-        val popup = ShadowPopupMenu.getLatestPopupMenu()!!
-        val template = (0 until popup.menu.size()).map { popup.menu.getItem(it) }
-            .single { it.title == activity.getString(R.string.js_tools) }
-        assertTrue(shadowOf(popup).onMenuItemClickListener.onMenuItemClick(template))
+        val popup = activePopup(activity)
+        clickPopupItem(popup, activity.getString(R.string.js_tools))
         chooseTranslation(activity)
         popup.dismiss()
         saveAndReopen(activity, Section.StatusArea, translationButtonId, translationLabel)

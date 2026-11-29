@@ -34,7 +34,7 @@ internal object EditorUi {
         MaterialButton(ContextThemeWrapper(context, R.style.ThemeOverlay_Fcitx_KeyboardEditor)).apply {
             text = ""
             setIconResource(drawable)
-            iconSize = context.dp(24)
+            iconSize = context.dp(20)
             iconPadding = 0
             iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
             insetTop = 0
@@ -48,12 +48,12 @@ internal object EditorUi {
             setOnClickListener { action() }
         }
 
-    /** Same bright card surface and 20dp outer corners as the settings preference groups. */
+    /** Quiet editor grouping; the keyboard preview retains its own theme. */
     fun card(context: Context, content: View) = MaterialCardView(context).apply {
-        radius = context.dp(20).toFloat()
+        radius = context.dp(12).toFloat()
         cardElevation = 0f
         strokeWidth = 0
-        setCardBackgroundColor(context.settingsColor(com.google.android.material.R.attr.colorSurfaceBright))
+        setCardBackgroundColor(context.settingsColor(com.google.android.material.R.attr.colorSurfaceContainerLow))
         addView(content)
     }
 
@@ -62,7 +62,7 @@ internal object EditorUi {
         val context = view.context
         val drawable = (view.background as? RippleDrawable)?.getDrawable(0) as? MaterialShapeDrawable
             ?: MaterialShapeDrawable(ShapeAppearanceModel.builder()
-                .setAllCornerSizes(context.dp(12).toFloat()).build()).also { shape ->
+                .setAllCornerSizes(context.dp(8).toFloat()).build()).also { shape ->
                 view.background = RippleDrawable(
                     ColorStateList.valueOf(context.settingsColor(androidx.appcompat.R.attr.colorControlHighlight)),
                     shape, MaterialShapeDrawable(shape.shapeAppearanceModel).apply {

@@ -15,7 +15,7 @@ import org.fcitx.fcitx5.android.utils.applyNavBarInsetsBottomPadding
 
 abstract class PaddingPreferenceFragment : MyPreferenceFragment() {
 
-    private var expressiveListStyle: ExpressivePreferenceListStyle? = null
+    private var plainListStyle: PlainPreferenceListStyle? = null
 
     @CallSuper
     override fun onCreateView(
@@ -34,12 +34,12 @@ abstract class PaddingPreferenceFragment : MyPreferenceFragment() {
             setDivider(null)
             setDividerHeight(0)
         }
-        expressiveListStyle = ExpressivePreferenceListStyle(listView) { preferenceScreen }.also { it.attach() }
+        plainListStyle = PlainPreferenceListStyle(listView) { preferenceScreen }.also { it.attach() }
     }
 
     override fun onDestroyView() {
-        expressiveListStyle?.detach()
-        expressiveListStyle = null
+        plainListStyle?.detach()
+        plainListStyle = null
         super.onDestroyView()
     }
 }

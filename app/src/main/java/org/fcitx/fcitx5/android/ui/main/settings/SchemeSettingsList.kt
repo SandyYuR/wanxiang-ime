@@ -3,6 +3,7 @@ package org.fcitx.fcitx5.android.ui.main.settings
 
 import android.content.Context
 import android.content.res.ColorStateList
+import androidx.core.graphics.ColorUtils
 import android.util.TypedValue
 import android.text.TextUtils
 import android.view.Gravity
@@ -13,12 +14,11 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import androidx.appcompat.widget.PopupMenu
+import org.fcitx.fcitx5.android.ui.common.showSettingsChoices
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.NestedScrollView
-import com.google.android.material.card.MaterialCardView
 import com.google.android.material.checkbox.MaterialCheckBox
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.utils.settingsColor
@@ -85,13 +85,13 @@ internal class SchemeSettingsList(
     private val foreground = color(com.google.android.material.R.attr.colorOnSurface)
     private val secondary = color(com.google.android.material.R.attr.colorOnSurfaceVariant)
     private val primary = color(androidx.appcompat.R.attr.colorPrimary)
-    private val outline = color(com.google.android.material.R.attr.colorOutlineVariant)
+    private val outline = ColorUtils.setAlphaComponent(foreground, 20)
     private val surface = color(com.google.android.material.R.attr.colorSurface)
-    private val content = column().apply { setPaddingRelative(dp(12), dp(8), dp(12), dp(12)) }
+    private val content = column().apply { setPaddingRelative(dp(16), dp(8), dp(16), dp(16)) }
     val root = NestedScrollView(context).apply {
         isFillViewport = true
         clipToPadding = false
-        setBackgroundColor(color(com.google.android.material.R.attr.colorSurfaceContainer))
+        setBackgroundColor(surface)
         addView(content, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             val bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
@@ -103,7 +103,7 @@ internal class SchemeSettingsList(
     init {
         for (item in items) {
             content.addView(SchemeRow(item).card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
+                bottomMargin = dp(6)
             })
         }
     }
@@ -137,36 +137,28 @@ internal class SchemeSettingsList(
 
     private inner class SchemeRow(initial: MultiItem) {
         private val id = initial.id
-        private val body = column().apply { setPaddingRelative(dp(16), 0, dp(16), dp(8)) }
+        private val body = column().apply { setPaddingRelative(dp(48), 0, dp(4), dp(4)) }
         private val arrow = expandIcon()
         private val header = line().apply {
-            minimumHeight = dp(64)
-            setPaddingRelative(dp(8), dp(4), dp(12), dp(4))
+            minimumHeight = dp(56)
+            setPaddingRelative(0, dp(3), dp(4), dp(3))
         }
-        private val title = line().apply { minimumHeight = dp(56) }
+        private val title = line().apply { minimumHeight = dp(52) }
         private val check = MaterialCheckBox(context).apply {
             isChecked = initial.selected
             contentDescription = initial.label
         }
         private val stack = column()
-        val card = MaterialCardView(context).apply {
-            radius = dp(16).toFloat()
-            cardElevation = 0f
-            strokeWidth = dp(1)
-            setCardBackgroundColor(surface)
-            addView(stack, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        }
+        val card = stack
 
         init {
             val names = column().apply {
-                addView(label(initial.label, 16f).apply {
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                })
-                if (initial.current) addView(label(context.getString(R.string.rime_schema_current), 12f, primary))
+                addView(label(initial.label, 16f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
+                if (initial.current) addView(label(context.getString(R.string.rime_schema_current), 13f, primary))
             }
             title.addView(names, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             if (initial.runtimeSettings.isNotEmpty()) {
-                title.addView(arrow, LinearLayout.LayoutParams(dp(24), dp(24)))
+                title.addView(arrow, LinearLayout.LayoutParams(dp(20), dp(20)))
                 title.clickSurface {
                     expansion.toggle(id)
                     refresh()
@@ -176,10 +168,10 @@ internal class SchemeSettingsList(
             header.addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             stack.addView(header)
             stack.addView(body)
+            stack.addView(divider())
             initial.runtimeSettings.forEach { setting ->
                 val row = SettingRow(id, setting)
                 rows[id to setting.group] = row
-                body.addView(divider())
                 body.addView(row.root)
             }
             check.setOnClickListener {
@@ -203,7 +195,6 @@ internal class SchemeSettingsList(
             val expanded = id in expansion.expanded && item.runtimeSettings.isNotEmpty()
             body.isVisible = expanded
             arrow.rotation = if (expanded) 180f else 0f
-            card.strokeColor = if (item.selected) primary else outline
             if (item.runtimeSettings.isNotEmpty()) {
                 ViewCompat.setStateDescription(title, context.getString(
                     if (expanded) R.string.rime_settings_expanded else R.string.rime_settings_collapsed
@@ -217,6 +208,7 @@ internal class SchemeSettingsList(
         private val key = schema to initial.group
         private val expansionKey = "$schema/${initial.group}"
         private val header = line().apply { minimumHeight = dp(52) }
+        private val textColumn = column()
         private val name = label(initial.label, 15f)
         private val summary = label("", 14f, secondary).apply {
             gravity = Gravity.END
@@ -233,8 +225,20 @@ internal class SchemeSettingsList(
         private val checks = mutableListOf<Pair<SettingValue, MaterialCheckBox>>()
 
         init {
-            header.addView(name, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
-            header.addView(summary, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            val stacked = context.resources.configuration.fontScale > 1.2f ||
+                context.resources.configuration.screenWidthDp < 360
+            textColumn.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            textColumn.gravity = Gravity.CENTER_VERTICAL
+            summary.gravity = if (stacked) Gravity.START else Gravity.END
+            if (stacked) {
+                summary.maxLines = Int.MAX_VALUE
+                summary.ellipsize = null
+            }
+            textColumn.addView(name, LinearLayout.LayoutParams(if (stacked) MATCH_PARENT else 0,
+                WRAP_CONTENT, if (stacked) 0f else 1f).apply { if (!stacked) marginEnd = dp(12) })
+            textColumn.addView(summary, LinearLayout.LayoutParams(if (stacked) MATCH_PARENT else 0,
+                WRAP_CONTENT, if (stacked) 0f else 1f))
+            header.addView(textColumn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             header.addView(arrow, LinearLayout.LayoutParams(dp(24), dp(24)))
             header.addView(progress, LinearLayout.LayoutParams(dp(20), dp(20)))
             root.addView(header)
@@ -251,16 +255,9 @@ internal class SchemeSettingsList(
         }
 
         private fun showChoices() {
-            PopupMenu(context, header, Gravity.END).apply {
-                setting.values.forEachIndexed { index, value ->
-                    menu.add(0, index, index, value.label).isChecked = value.selected
-                }
-                menu.setGroupCheckable(0, true, true)
-                setOnMenuItemClickListener { item ->
-                    setting.values.getOrNull(item.itemId)?.let { submit(listOf(it.value)) }
-                    true
-                }
-                show()
+            showSettingsChoices(header, setting.values.map { it.label },
+                setting.values.indexOfFirst { it.selected }) { index ->
+                setting.values.getOrNull(index)?.let { submit(listOf(it.value)) }
             }
         }
 
@@ -301,15 +298,15 @@ internal class SchemeSettingsList(
             if (checks.map { it.first.value to it.first.label } != setting.values.map { it.value to it.label }) {
                 options.removeAllViews()
                 checks.clear()
-                val columns = if (context.resources.configuration.screenWidthDp >= 360 &&
-                    context.resources.configuration.fontScale <= 1.25f) 2 else 1
+                val columns = if (context.resources.configuration.screenWidthDp >= 400 &&
+                    context.resources.configuration.fontScale <= 1.15f) 2 else 1
                 setting.values.chunked(columns).forEach { values ->
                     val row = line()
                     values.forEach { value ->
                         val check = MaterialCheckBox(context).apply {
                             text = value.label
-                            textSize = 14f
-                            minimumHeight = dp(48)
+                            textSize = 15f
+                            minimumHeight = dp(52)
                             setOnClickListener {
                                 submit(setting.withChecked(value.value, isChecked))
                             }

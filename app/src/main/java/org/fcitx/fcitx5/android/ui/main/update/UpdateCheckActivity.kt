@@ -146,7 +146,7 @@ class UpdateCheckActivity : SettingsUiActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_update_check)
         toolbar = findViewById(R.id.toolbar)
-        toolbar.backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurfaceContainer)
+        toolbar.backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurface)
         toolbar.elevation = 0f
         mirrorsGroup = findViewById(R.id.mirrorChipGroup)
         latestVersionText = findViewById(R.id.latestVersionText)

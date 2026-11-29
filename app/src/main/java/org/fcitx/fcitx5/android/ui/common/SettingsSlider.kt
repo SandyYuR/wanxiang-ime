@@ -37,6 +37,8 @@ class SettingsSlider(context: Context) : Slider(context) {
         // Editors already display the mapped value (including offsets/units) beside the slider.
         // A default tooltip would expose the internal progress index instead.
         labelBehavior = LabelFormatter.LABEL_GONE
+        trackHeight = (3 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        thumbRadius = (7 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
         addOnChangeListener { _, value, fromUser ->
             if (value > max) this.value = max.toFloat()
             else progressListener?.onProgressChanged(this, value.roundToInt(), fromUser)

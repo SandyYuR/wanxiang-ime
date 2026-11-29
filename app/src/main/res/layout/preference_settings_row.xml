@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:minHeight="64dp"
+    android:minHeight="52dp"
     android:baselineAligned="false"
     android:gravity="center_vertical"
     android:orientation="horizontal"
@@ -12,41 +12,44 @@
 
     <FrameLayout
         android:id="@+id/icon_frame"
-        android:layout_width="40dp"
+        android:layout_width="24dp"
         android:layout_height="wrap_content"
         android:layout_marginEnd="12dp"
         android:visibility="gone">
 
         <ImageView
             android:id="@android:id/icon"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
             android:layout_gravity="center"
             android:importantForAccessibility="no"
             app:tint="@color/settings_text_secondary" />
     </FrameLayout>
 
     <LinearLayout
+        android:id="@+id/settings_row_text"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:paddingTop="14dp"
-        android:paddingBottom="14dp">
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp">
 
         <TextView
             android:id="@android:id/title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textAppearance="?attr/textAppearanceBodyLarge"
+            android:textSize="16sp"
             android:textColor="@color/settings_text_primary" />
 
         <TextView
             android:id="@android:id/summary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="3dp"
             android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textSize="14sp"
             android:textColor="@color/settings_text_secondary"
             android:visibility="gone" />
     </LinearLayout>
@@ -55,7 +58,7 @@
         android:id="@android:id/widget_frame"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
+        android:layout_marginStart="12dp"
         android:gravity="center"
         android:orientation="vertical" />
 </LinearLayout>

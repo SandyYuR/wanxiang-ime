@@ -20,8 +20,8 @@
             android:layout_width="88dp"
             android:layout_height="88dp"
             android:importantForAccessibility="no"
-            app:cardBackgroundColor="?attr/colorSecondaryContainer"
-            app:cardCornerRadius="28dp"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+            app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">
 
@@ -31,7 +31,7 @@
                 android:layout_height="40dp"
                 android:layout_gravity="center"
                 android:importantForAccessibility="no"
-                android:src="@drawable/ic_brand_goose"
+                tools:src="@mipmap/ic_launcher"
                 app:tint="?attr/colorOnSecondaryContainer" />
         </com.google.android.material.card.MaterialCardView>
 
@@ -39,7 +39,7 @@
             android:id="@+id/page_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
+            android:layout_marginTop="20dp"
             android:accessibilityHeading="true"
             android:gravity="center"
             android:textAppearance="?attr/textAppearanceHeadlineMedium"
@@ -62,7 +62,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:minHeight="56dp"
+            android:minHeight="48dp"
             tools:text="启用输入法" />
 
         <com.google.android.material.card.MaterialCardView
@@ -72,7 +72,7 @@
             android:layout_marginTop="24dp"
             android:visibility="gone"
             app:cardBackgroundColor="?attr/colorTertiaryContainer"
-            app:cardCornerRadius="20dp"
+            app:cardCornerRadius="12dp"
             app:cardElevation="0dp"
             app:strokeWidth="0dp"
             tools:visibility="visible">

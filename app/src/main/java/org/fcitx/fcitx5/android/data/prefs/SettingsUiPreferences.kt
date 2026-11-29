@@ -20,21 +20,21 @@ object SettingsUiPreferences {
     const val MODE_LIGHT = "light"
     const val MODE_DARK = "dark"
 
+    const val COLOR_SOURCE_KEYBOARD = "keyboard"
+    const val COLOR_SOURCE_SYSTEM = "system"
+    const val COLOR_SOURCE_MANUAL = "manual"
+
     const val PALETTE_COMPAT = "compat"
     const val PALETTE_SYSTEM = "system"
     const val PALETTE_SEA_SALT = "sea_salt"
     const val PALETTE_PINE = "pine"
+    const val PALETTE_MORANDI = "morandi"
     const val PALETTE_BERRY = "berry"
     const val PALETTE_AMBER = "amber"
     const val PALETTE_WISTERIA = "wisteria"
     const val PALETTE_GRAPHITE = "graphite"
 
-    const val RECIPE_CMF_2026 = "cmf2026"
-    const val RECIPE_TONAL_2025 = "tonal2025"
-    const val RECIPE_VIBRANT_2025 = "vibrant2025"
-    const val RECIPE_NEUTRAL_2025 = "neutral2025"
-    const val RECIPE_EXPRESSIVE_2025 = "expressive2025"
-    const val RECIPE_CLASSIC_2021 = "classic2021"
+    private const val DEFAULT_RECIPE = "neutral2025"
 
     const val CONTRAST_STANDARD = "standard"
     const val CONTRAST_MEDIUM = "medium"
@@ -50,21 +50,20 @@ object SettingsUiPreferences {
     private const val KEY_MANUAL_PALETTE = "settings_ui_manual_palette"
 
     private val manualPalettes = setOf(PALETTE_COMPAT, PALETTE_SEA_SALT, PALETTE_PINE,
-        PALETTE_BERRY, PALETTE_AMBER, PALETTE_WISTERIA, PALETTE_GRAPHITE)
+        PALETTE_BERRY, PALETTE_AMBER, PALETTE_WISTERIA, PALETTE_GRAPHITE, PALETTE_MORANDI)
 
     data class Selection(
         val mode: String = MODE_SYSTEM,
-        val palette: String = PALETTE_COMPAT,
-        val recipe: String = RECIPE_CMF_2026,
+        val palette: String = PALETTE_PINE,
         val contrast: String = CONTRAST_STANDARD,
         val pureBlack: Boolean = false,
-        val manualPalette: String = PALETTE_COMPAT,
+        val manualPalette: String = PALETTE_PINE,
         val followKeyboardTheme: Boolean = false
     )
 
     /**
-     * Existing installations retain the app's purple color intent. New installations use
-     * Android Monet when it exists, and fall back to the generated compatibility palette.
+     * Existing installations retain their saved colors. New installations use the neutral
+     * pine palette, while system dynamic colors remain available as an explicit choice.
      */
     fun initialize(context: Context, hadInitializedSettings: Boolean) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
@@ -73,26 +72,18 @@ object SettingsUiPreferences {
             putString(KEY_MODE, MODE_SYSTEM)
             putString(
                 KEY_PALETTE,
-                if (!hadInitializedSettings && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    PALETTE_SYSTEM
-                } else {
-                    PALETTE_COMPAT
-                }
+                if (hadInitializedSettings) PALETTE_COMPAT else PALETTE_PINE
             )
-            putString(KEY_RECIPE, RECIPE_CMF_2026)
-            putString(KEY_CONTRAST, CONTRAST_STANDARD)
             putBoolean(KEY_INITIALIZED, true)
         }
     }
 
     fun read(context: Context): Selection {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        val palette = prefs.getString(KEY_PALETTE, PALETTE_COMPAT) ?: PALETTE_COMPAT
+        val palette = prefs.getString(KEY_PALETTE, PALETTE_PINE) ?: PALETTE_PINE
         return normalize(Selection(
             mode = prefs.getString(KEY_MODE, MODE_SYSTEM) ?: MODE_SYSTEM,
             palette = palette,
-            recipe = prefs.getString(KEY_RECIPE, RECIPE_CMF_2026) ?: RECIPE_CMF_2026,
-            contrast = prefs.getString(KEY_CONTRAST, CONTRAST_STANDARD) ?: CONTRAST_STANDARD,
             pureBlack = prefs.getBoolean(KEY_PURE_BLACK, false),
             followKeyboardTheme = prefs.getBoolean(KEY_FOLLOW_KEYBOARD, false),
             manualPalette = prefs.getString(KEY_MANUAL_PALETTE,
@@ -106,14 +97,12 @@ object SettingsUiPreferences {
 
     private fun normalize(selection: Selection): Selection = selection.copy(
         mode = selection.mode.takeIf { it in setOf(MODE_SYSTEM, MODE_LIGHT, MODE_DARK) } ?: MODE_SYSTEM,
-        palette = selection.palette.takeIf { it == PALETTE_SYSTEM || it in manualPalettes }
+        palette = if (selection.followKeyboardTheme && selection.palette == PALETTE_SYSTEM) {
+            selection.manualPalette.takeIf { it in manualPalettes } ?: PALETTE_COMPAT
+        } else selection.palette.takeIf { it == PALETTE_SYSTEM || it in manualPalettes }
             ?: PALETTE_COMPAT,
         manualPalette = selection.palette.takeIf { it in manualPalettes }
             ?: selection.manualPalette.takeIf { it in manualPalettes } ?: PALETTE_COMPAT,
-        recipe = selection.recipe.takeIf { it in setOf(
-            RECIPE_CMF_2026, RECIPE_TONAL_2025, RECIPE_VIBRANT_2025,
-            RECIPE_NEUTRAL_2025, RECIPE_EXPRESSIVE_2025, RECIPE_CLASSIC_2021
-        ) } ?: RECIPE_CMF_2026,
         contrast = selection.contrast.takeIf {
             it in setOf(CONTRAST_STANDARD, CONTRAST_MEDIUM, CONTRAST_HIGH)
         } ?: CONTRAST_STANDARD
@@ -124,8 +113,9 @@ object SettingsUiPreferences {
         PreferenceManager.getDefaultSharedPreferences(context).edit {
             putString(KEY_MODE, value.mode)
             putString(KEY_PALETTE, value.palette)
-            putString(KEY_RECIPE, value.recipe)
-            putString(KEY_CONTRAST, value.contrast)
+            // Removed user-facing tuning options; do not persist old overrides.
+            remove(KEY_RECIPE)
+            remove(KEY_CONTRAST)
             putBoolean(KEY_PURE_BLACK, value.pureBlack)
             putBoolean(KEY_FOLLOW_KEYBOARD, value.followKeyboardTheme)
             putString(KEY_MANUAL_PALETTE, value.manualPalette)
@@ -135,9 +125,31 @@ object SettingsUiPreferences {
     fun systemDynamicColorsAvailable(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && DynamicColors.isDynamicColorAvailable()
 
-    fun defaultSelection() = Selection(
-        palette = if (systemDynamicColorsAvailable()) PALETTE_SYSTEM else PALETTE_COMPAT
-    )
+    fun defaultSelection() = Selection()
+
+    fun colorSource(selection: Selection): String = when {
+        usesKeyboardColors(selection) -> COLOR_SOURCE_KEYBOARD
+        selection.palette == PALETTE_SYSTEM && systemDynamicColorsAvailable() -> COLOR_SOURCE_SYSTEM
+        else -> COLOR_SOURCE_MANUAL
+    }
+
+    fun isColorSourceAvailable(source: String): Boolean = when (source) {
+        COLOR_SOURCE_KEYBOARD -> SettingsKeyboardColors.isAvailable()
+        COLOR_SOURCE_SYSTEM -> systemDynamicColorsAvailable()
+        COLOR_SOURCE_MANUAL -> true
+        else -> false
+    }
+
+    /** Change sources atomically while remembering the last manual palette. */
+    fun withColorSource(selection: Selection, source: String): Selection {
+        val value = normalize(selection)
+        return when (source) {
+            COLOR_SOURCE_KEYBOARD -> value.copy(palette = value.manualPalette, followKeyboardTheme = true)
+            COLOR_SOURCE_SYSTEM -> value.copy(palette = PALETTE_SYSTEM, followKeyboardTheme = false)
+            COLOR_SOURCE_MANUAL -> value.copy(palette = value.manualPalette, followKeyboardTheme = false)
+            else -> value
+        }
+    }
 
     fun usesSystemDynamicColors(context: Context, selection: Selection = read(context)): Boolean =
         !usesKeyboardColors(selection) && selection.palette == PALETTE_SYSTEM && systemDynamicColorsAvailable()
@@ -168,7 +180,11 @@ object SettingsUiPreferences {
         }
 
         val family = if (selection.palette == PALETTE_SYSTEM) PALETTE_COMPAT else selection.palette
-        val recipe = if (family == PALETTE_COMPAT) "compat" else selection.recipe
+        val recipe = when (family) {
+            PALETTE_COMPAT -> "compat"
+            PALETTE_MORANDI -> "brand"
+            else -> DEFAULT_RECIPE
+        }
         val dark = if (selection.mode == MODE_SYSTEM) isDark(context, selection)
         else selection.mode == MODE_DARK
         val mode = if (dark) "dark" else "light"

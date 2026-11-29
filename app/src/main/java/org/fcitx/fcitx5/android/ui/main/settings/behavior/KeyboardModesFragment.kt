@@ -17,6 +17,7 @@ import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.modified.MySwitchPreference
 import org.fcitx.fcitx5.android.ui.main.settings.search.scrollToPendingPreference
+import org.fcitx.fcitx5.android.utils.setSettingsIcon
 
 /**
  * 分体、浮动与单手键盘。
@@ -110,11 +111,11 @@ class KeyboardModesFragment : PaddingPreferenceFragment() {
         splitDuplicateSwitch = splitDuplicate
         splitAlignHalvesSwitch = splitAlignHalves
         calibrationPref = calibration
-        splitCategory.addPreference(split)
-        splitCategory.addPreference(splitLandscape)
-        splitCategory.addPreference(splitDuplicate)
-        splitCategory.addPreference(splitAlignHalves)
-        splitCategory.addPreference(calibration)
+        splitCategory.addPreference(split.apply { setSettingsIcon(R.drawable.ic_split_keyboard_24) })
+        splitCategory.addPreference(splitLandscape.apply { setSettingsIcon(R.drawable.ic_baseline_rotate_right_24) })
+        splitCategory.addPreference(splitDuplicate.apply { setSettingsIcon(R.drawable.ic_baseline_content_copy_24) })
+        splitCategory.addPreference(splitAlignHalves.apply { setSettingsIcon(R.drawable.ic_baseline_swap_horiz_24) })
+        splitCategory.addPreference(calibration.apply { setSettingsIcon(R.drawable.ic_baseline_tune_24) })
 
         // ===== 浮动键盘 =====
         val floatingCategory = category(R.string.keyboard_modes_category_floating)
@@ -152,9 +153,9 @@ class KeyboardModesFragment : PaddingPreferenceFragment() {
         }
         floatingSwitch = floating
         autoFloatingSwitch = autoFloating
-        floatingCategory.addPreference(floating)
-        floatingCategory.addPreference(autoFloating)
-        floatingCategory.addPreference(autoHideMoveHandle)
+        floatingCategory.addPreference(floating.apply { setSettingsIcon(R.drawable.ic_floating_toggle_24) })
+        floatingCategory.addPreference(autoFloating.apply { setSettingsIcon(R.drawable.ic_baseline_rotate_right_24) })
+        floatingCategory.addPreference(autoHideMoveHandle.apply { setSettingsIcon(R.drawable.ic_visibility_off) })
 
         // ===== 单手键盘 =====
         val oneHandCategory = category(R.string.keyboard_modes_category_one_hand)
@@ -183,8 +184,8 @@ class KeyboardModesFragment : PaddingPreferenceFragment() {
         }
         oneHandSwitch = oneHand
         oneHandRightSwitch = oneHandRight
-        oneHandCategory.addPreference(oneHand)
-        oneHandCategory.addPreference(oneHandRight)
+        oneHandCategory.addPreference(oneHand.apply { setSettingsIcon(R.drawable.ic_settings_touch) })
+        oneHandCategory.addPreference(oneHandRight.apply { setSettingsIcon(R.drawable.ic_baseline_arrow_forward_24) })
 
         preferenceScreen = screen
     }

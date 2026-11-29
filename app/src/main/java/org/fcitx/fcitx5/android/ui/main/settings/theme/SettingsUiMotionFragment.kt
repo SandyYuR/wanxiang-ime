@@ -13,6 +13,7 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.SwitchPreferenceCompat
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.utils.setSettingsIcon
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiMotionPreferences
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiMotionPreferences.Selection
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiMotionPreferences.Style
@@ -49,6 +50,7 @@ class SettingsUiMotionFragment : PaddingPreferenceFragment() {
         duration = ListPreference(requireContext()).apply {
             key = SettingsUiMotionPreferences.KEY_DURATION
             setTitle(R.string.settings_ui_motion_duration)
+            setSettingsIcon(R.drawable.ic_baseline_access_time_24)
             entries = arrayOf(
                 getString(R.string.settings_ui_motion_fast, SettingsUiMotionPreferences.DURATION_FAST),
                 getString(R.string.settings_ui_motion_standard, SettingsUiMotionPreferences.DURATION_STANDARD),
@@ -58,7 +60,6 @@ class SettingsUiMotionFragment : PaddingPreferenceFragment() {
                 SettingsUiMotionPreferences.DURATION_STANDARD.toString(),
                 SettingsUiMotionPreferences.DURATION_SLOW.toString())
             isPersistent = false
-            isIconSpaceReserved = false
             summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
             setOnPreferenceChangeListener { _, value ->
                 update(selection.copy(durationMillis = value.toString().toLong()))
@@ -70,10 +71,10 @@ class SettingsUiMotionFragment : PaddingPreferenceFragment() {
         predictive = SwitchPreferenceCompat(requireContext()).apply {
             key = SettingsUiMotionPreferences.KEY_PREDICTIVE
             setTitle(R.string.settings_ui_motion_predictive)
+            setSettingsIcon(R.drawable.ic_baseline_arrow_back_24)
             setSummary(if (Build.VERSION.SDK_INT >= 34) R.string.settings_ui_motion_predictive_summary
                 else R.string.settings_ui_motion_predictive_unavailable)
             isPersistent = false
-            isIconSpaceReserved = false
             isEnabled = Build.VERSION.SDK_INT >= 34
             setOnPreferenceChangeListener { _, value ->
                 update(selection.copy(predictiveBack = value as Boolean), recreate = true)
@@ -82,13 +83,13 @@ class SettingsUiMotionFragment : PaddingPreferenceFragment() {
         }.also { preferenceScreen.addPreference(it) }
         preferenceScreen.addPreference(Preference(requireContext()).apply {
             setSummary(R.string.settings_ui_motion_info)
+            setSettingsIcon(R.drawable.ic_baseline_info_24)
             isSelectable = false
-            isIconSpaceReserved = false
         })
         category(R.string.settings_ui_motion_reset_category)
         preferenceScreen.addPreference(Preference(requireContext()).apply {
             setTitle(R.string.settings_ui_motion_reset)
-            isIconSpaceReserved = false
+            setSettingsIcon(R.drawable.ic_baseline_settings_backup_restore_24)
             setOnPreferenceClickListener {
                 val defaults = Selection()
                 update(defaults, recreate = selection.predictiveBack != defaults.predictiveBack)
@@ -107,10 +108,11 @@ class SettingsUiMotionFragment : PaddingPreferenceFragment() {
     ) = ListPreference(requireContext()).apply {
         this.key = key
         setTitle(title)
+        setSettingsIcon(if (title == R.string.settings_ui_motion_enter)
+            R.drawable.ic_baseline_arrow_forward_24 else R.drawable.ic_baseline_arrow_back_24)
         entries = options.map { getString(it.second) }.toTypedArray()
         entryValues = options.map { it.first.value }.toTypedArray()
         isPersistent = false
-        isIconSpaceReserved = false
         summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
         setOnPreferenceChangeListener { _, value ->
             changed(Style.fromValue(value.toString(), Style.HORIZONTAL))

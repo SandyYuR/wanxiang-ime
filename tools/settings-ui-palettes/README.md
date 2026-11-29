@@ -14,10 +14,9 @@ color attributes to the active Material 3 roles for existing settings editors.
   `dd62982dfdefdfc9232ce8d76e122fb1c6d188ae` (2026-10-18).
 - License: `LICENSE-Material-Color-Utilities.txt`.
 - Platform: `PHONE`.
-- Contrasts: standard `0.0`, medium `0.5`, high `1.0`.
-- Recipes: CMF + SPEC_2026; TONAL_SPOT, VIBRANT, NEUTRAL and EXPRESSIVE + SPEC_2025;
-  TONAL_SPOT + SPEC_2021.
-- CMF gets both source colors. The other recipes use the primary seed.
+- Settings use standard contrast `0.0`; medium `0.5` and high `1.0` remain internal variants for contrast checks and accessibility work.
+- Generated color families use NEUTRAL + SPEC_2025 with the primary seed; compatibility uses TONAL_SPOT + SPEC_2021.
+- Color style and contrast are no longer user-selectable settings.
 - Seeds and exact IDs are recorded in `palette-manifest.json`.
 
 The `compat` roles adapt the long-standing Fcitx purple seed `#6200EE` into a complete
@@ -45,15 +44,14 @@ the resource table while preserving all palette choices.
 Keep the resource shrinker rules in `app/src/main/res/raw/keep.xml`
 in sync if resource names or prefixes change.
 
-## Reference values
+## Wanxiang Morandi green
 
-The generated CMF 2026 sea salt standard light palette contains:
-
-| Role | ARGB |
-| --- | --- |
-| primary | `#FF21696C` |
-| onPrimary | `#FFE3FEFF` |
-| primaryContainer | `#FF397D80` |
-| onPrimaryContainer | `#FFFFFFFF` |
-
-These values are a regeneration check for the pinned source and parameters.
+The fixed `morandi.brand` palette is maintained separately in
+`app/src/main/res/values/styles_settings_ui_morandi.xml`. Its reference is the
+[Wanxiang documentation stylesheet](https://github.com/amzxyz/rime-wanxiang/blob/acf1ccda4592c26d5699b57861e6fa5fc9d65464/docs/stylesheets/extra.css):
+brand green `#61A165`, surface `#F0F5F1`, ink `#2D382E`, and green scale.
+Light primary controls use `#3B683F` for text contrast. Dark mode retains the documentation's `#1A201C` surface and `#D3DFD4` ink;
+additional surface roles and contrast variants are authored for the app. The fixed palette
+preserves its identity independently of the generated palettes, while supporting
+all three contrast levels and inheriting the corresponding error roles. Running the
+generator does not overwrite this separate file.

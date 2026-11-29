@@ -47,13 +47,13 @@ class UserDataRestoreActivity : ComponentActivity() {
         }
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         setContentView(FrameLayout(themed).apply {
-            setBackgroundColor(themed.settingsColor(com.google.android.material.R.attr.colorSurfaceContainer))
+            setBackgroundColor(themed.settingsColor(com.google.android.material.R.attr.colorSurface))
             addView(MaterialCardView(themed).apply {
-                radius = dp(20).toFloat(); cardElevation = 0f; strokeWidth = 0
-                setCardBackgroundColor(themed.settingsColor(com.google.android.material.R.attr.colorSurfaceContainerHigh))
+                radius = dp(12).toFloat(); cardElevation = 0f; strokeWidth = 0
+                setCardBackgroundColor(themed.settingsColor(com.google.android.material.R.attr.colorSurfaceContainerLow))
                 addView(LinearLayout(themed).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                    setPadding(dp(24), dp(32), dp(24), dp(32))
+                    setPadding(dp(24), dp(24), dp(24), dp(24))
                     addView(CircularProgressIndicator(themed).apply { isIndeterminate = true },
                         LinearLayout.LayoutParams(dp(48), dp(48)))
                     addView(MaterialTextView(themed).apply {

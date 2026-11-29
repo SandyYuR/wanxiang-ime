@@ -55,7 +55,7 @@ class PopupEditorActivity : SettingsUiActivity() {
 
     private val toolbar by lazy {
         Toolbar(this).apply {
-            backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurfaceContainer)
+            backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurface)
             elevation = 0f
         }
     }
@@ -728,8 +728,8 @@ class PopupEditorActivity : SettingsUiActivity() {
                     bottomMargin = dp(8)
                 }
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(settingsColor(com.google.android.material.R.attr.colorSurfaceBright))
-                    cornerRadius = dp(16).toFloat()
+                    setColor(settingsColor(com.google.android.material.R.attr.colorSurfaceContainerLow))
+                    cornerRadius = dp(12).toFloat()
                 }
                 clipToOutline = true
             }

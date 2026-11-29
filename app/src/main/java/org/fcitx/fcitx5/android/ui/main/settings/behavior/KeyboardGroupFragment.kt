@@ -4,7 +4,11 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+
 import org.fcitx.fcitx5.android.utils.FileUtil
+import org.fcitx.fcitx5.android.utils.setSettingsIcon
 import org.fcitx.fcitx5.android.utils.copyBoundedTo
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -134,6 +138,36 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
                 R.string.js_voice_plugins_summary
             ) { startActivity(JsVoicePluginsActivity.intent(requireContext())) }
         }
+        for (index in 0 until screen.preferenceCount) {
+            val preference = screen.getPreference(index)
+            val icon = when (preference.key) {
+                "keyboard_height_percent", "toolbar_height_percent", "expanded_candidate_grid_span_count_portrait" -> R.drawable.ic_settings_resize
+                "keyboard_side_padding", "swipe_symbol_behavior", "horizontal_candidate_overflow_scroll" -> R.drawable.ic_baseline_swap_horiz_24
+                "keyboard_bottom_padding" -> R.drawable.ic_baseline_arrow_downward_24
+                "expand_keypress_area", "popup_on_key_press" -> R.drawable.ic_settings_touch
+                "keyboard_long_press_delay", "button_vibration_press_milliseconds" -> R.drawable.ic_baseline_access_time_24
+                "keep_keyboard_letters_uppercase", "candidate_index_badge_content" -> R.drawable.ic_baseline_text_format_24
+                "reset_keyboard_on_focus_change" -> R.drawable.ic_baseline_settings_backup_restore_24
+                "space_long_press_behavior" -> R.drawable.ic_baseline_space_bar_24
+                "space_swipe_move_cursor", "candidate_index_badge_position" -> R.drawable.ic_cursor_move
+                "show_lang_switch_key" -> R.drawable.ic_baseline_language_24
+                "haptic_on_keypress", "haptic_on_keyup", "sound_on_keypress", "custom_key_sound" -> R.drawable.ic_settings_feedback
+                "haptic_on_repeat" -> R.drawable.ic_baseline_rotate_right_24
+                "button_vibration_press_amplitude", "button_sound_volume", "tool_edit_buttons" -> R.drawable.ic_baseline_tune_24
+                "inline_suggestions", "horizontal_candidate_style", "expanded_candidate_style" -> R.drawable.ic_baseline_list_alt_24
+                "toolbar_num_row_on_password" -> R.drawable.ic_settings_password
+                "highlight_first_candidate" -> R.drawable.ic_baseline_auto_awesome_24
+                "show_candidate_index_badge", "tool_numeric_layout_override" -> R.drawable.ic_number_pad
+                "show_voice_input_button", "preferred_voice_input" -> R.drawable.ic_baseline_keyboard_voice_24
+                "tool_text_layout_manager" -> R.drawable.ic_settings_folder_manage
+                "tool_text_layout_editor" -> R.drawable.ic_baseline_edit_24
+                "tool_popup_editor" -> R.drawable.ic_baseline_emoji_symbols_24
+                "tool_web_editor_bridge" -> R.drawable.ic_baseline_code_24
+                "tool_js_voice_plugins" -> R.drawable.ic_baseline_extension_24
+                else -> continue
+            }
+            preference.setSettingsIcon(icon)
+        }
     }
 
     override fun onResume() {
@@ -185,9 +219,9 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
         val items = listOf(getString(R.string.custom_key_sound_system_default)) + files
         val selected = AppPrefs.getInstance().keyboard.customKeySound.getValue()
         val checked = if (selected.isBlank()) 0 else (files.indexOf(selected) + 1).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(requireContext())
+        SettingsChoiceDialogBuilder(requireContext())
             .setTitle(R.string.custom_key_sound)
-            .setSingleChoiceItems(items.toTypedArray(), checked) { dialog, which ->
+            .setSettingsChoices(items.toTypedArray(), checked) { dialog, which ->
                 AppPrefs.getInstance().keyboard.customKeySound.setValue(
                     if (which == 0) "" else files[which - 1]
                 )
@@ -310,9 +344,9 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
             current == NumericLayoutResolver.BUILTIN -> 1
             else -> layers.indexOf(current).takeIf { it >= 0 }?.plus(2) ?: 0
         }
-        MaterialAlertDialogBuilder(requireContext())
+        SettingsChoiceDialogBuilder(requireContext())
             .setTitle(R.string.numeric_layout_override_title)
-            .setSingleChoiceItems(items.toTypedArray(), checked) { dialog, which ->
+            .setSettingsChoices(items.toTypedArray(), checked) { dialog, which ->
                 val value = when (which) {
                     0 -> ""
                     1 -> NumericLayoutResolver.BUILTIN

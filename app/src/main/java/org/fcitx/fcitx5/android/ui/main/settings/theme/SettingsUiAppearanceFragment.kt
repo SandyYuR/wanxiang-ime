@@ -5,11 +5,14 @@
 package org.fcitx.fcitx5.android.ui.main.settings.theme
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.widget.TextView
+import kotlin.math.roundToInt
 import androidx.fragment.app.activityViewModels
 import androidx.preference.ListPreference
 import androidx.preference.Preference
@@ -22,12 +25,12 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences.Selection
-import org.fcitx.fcitx5.android.data.theme.SettingsKeyboardColors
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.search.scrollToPendingPreference
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
+import org.fcitx.fcitx5.android.utils.setSettingsIcon
 import org.fcitx.fcitx5.android.utils.settingsColor
 
 /**
@@ -53,11 +56,8 @@ class SettingsUiAppearanceFragment : PaddingPreferenceFragment() {
     }
     private lateinit var mode: ListPreference
     private lateinit var pureBlack: SwitchPreferenceCompat
-    private lateinit var followKeyboard: SwitchPreferenceCompat
-    private lateinit var dynamicColors: SwitchPreferenceCompat
+    private lateinit var colorSource: ColorSourcePreference
     private lateinit var palettes: PalettePreference
-    private lateinit var recipe: ListPreference
-    private lateinit var contrast: ListPreference
 
     private val paletteOptions = listOf(
         SettingsUiPreferences.PALETTE_COMPAT to R.string.settings_ui_palette_compat,
@@ -66,15 +66,8 @@ class SettingsUiAppearanceFragment : PaddingPreferenceFragment() {
         SettingsUiPreferences.PALETTE_BERRY to R.string.settings_ui_palette_berry,
         SettingsUiPreferences.PALETTE_AMBER to R.string.settings_ui_palette_amber,
         SettingsUiPreferences.PALETTE_WISTERIA to R.string.settings_ui_palette_wisteria,
-        SettingsUiPreferences.PALETTE_GRAPHITE to R.string.settings_ui_palette_graphite
-    )
-    private val recipeOptions = listOf(
-        SettingsUiPreferences.RECIPE_CMF_2026 to R.string.settings_ui_recipe_cmf2026,
-        SettingsUiPreferences.RECIPE_TONAL_2025 to R.string.settings_ui_recipe_tonal2025,
-        SettingsUiPreferences.RECIPE_VIBRANT_2025 to R.string.settings_ui_recipe_vibrant2025,
-        SettingsUiPreferences.RECIPE_NEUTRAL_2025 to R.string.settings_ui_recipe_neutral2025,
-        SettingsUiPreferences.RECIPE_EXPRESSIVE_2025 to R.string.settings_ui_recipe_expressive2025,
-        SettingsUiPreferences.RECIPE_CLASSIC_2021 to R.string.settings_ui_recipe_classic2021
+        SettingsUiPreferences.PALETTE_GRAPHITE to R.string.settings_ui_palette_graphite,
+        SettingsUiPreferences.PALETTE_MORANDI to R.string.settings_ui_palette_morandi
     )
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
@@ -92,48 +85,33 @@ class SettingsUiAppearanceFragment : PaddingPreferenceFragment() {
         ) { commit(selection.copy(pureBlack = it)) }
 
         category(R.string.settings_ui_color_title)
-        followKeyboard = toggle(SettingsUiPreferences.KEY_FOLLOW_KEYBOARD,
-            R.string.settings_ui_follow_keyboard, R.string.settings_ui_follow_keyboard_summary
-        ) { commit(selection.copy(followKeyboardTheme = it)) }
-        if (!SettingsKeyboardColors.isAvailable()) {
-            followKeyboard.isEnabled = false
-            followKeyboard.setSummary(R.string.settings_ui_follow_keyboard_unavailable)
-        }
-        dynamicColors = toggle("settings_ui_dynamic_colors",
-            R.string.settings_ui_dynamic_colors, R.string.settings_ui_dynamic_colors_summary
-        ) { enabled ->
-            commit(
-                if (enabled) {
-                    selection.copy(palette = SettingsUiPreferences.PALETTE_SYSTEM,
-                        manualPalette = selection.palette
-                            .takeUnless { it == SettingsUiPreferences.PALETTE_SYSTEM }
-                            ?: selection.manualPalette)
-                } else selection.copy(palette = selection.manualPalette)
-            )
-        }
-        palettes = PalettePreference(requireContext(), paletteOptions) { value ->
-            commit(selection.copy(palette = value, manualPalette = value))
+        colorSource = ColorSourcePreference(requireContext()).apply {
+            setOnPreferenceChangeListener { _, value ->
+                val source = value as String
+                if (!SettingsUiPreferences.isColorSourceAvailable(source)) false
+                else {
+                    commit(SettingsUiPreferences.withColorSource(selection, source))
+                    true
+                }
+            }
         }.also { preferenceScreen.addPreference(it) }
-        recipe = choice("settings_ui_recipe", R.string.settings_ui_recipe_title, recipeOptions) {
-            commit(selection.copy(recipe = it))
-        }
-        contrast = choice("settings_ui_contrast", R.string.settings_ui_contrast_title, listOf(
-            SettingsUiPreferences.CONTRAST_STANDARD to R.string.settings_ui_contrast_standard,
-            SettingsUiPreferences.CONTRAST_MEDIUM to R.string.settings_ui_contrast_medium,
-            SettingsUiPreferences.CONTRAST_HIGH to R.string.settings_ui_contrast_high
-        )) { commit(selection.copy(contrast = it)) }
+        palettes = PalettePreference(requireContext(), paletteOptions) { value ->
+            if (SettingsUiPreferences.colorSource(selection) == SettingsUiPreferences.COLOR_SOURCE_MANUAL) {
+                commit(selection.copy(palette = value, manualPalette = value, followKeyboardTheme = false))
+            }
+        }.also { preferenceScreen.addPreference(it) }
 
         category(R.string.settings_ui_interaction)
         preferenceScreen.addPreference(Preference(requireContext()).apply {
             setTitle(R.string.settings_ui_motion_title)
             setSummary(R.string.settings_ui_motion_summary)
-            isIconSpaceReserved = false
+            setSettingsIcon(R.drawable.ic_baseline_swap_horiz_24)
             widgetLayoutResource = R.layout.preference_settings_navigation
             setOnPreferenceClickListener { navigateWithAnim(SettingsRoute.SettingsUiMotion); true }
         })
         preferenceScreen.addPreference(Preference(requireContext()).apply {
             setTitle(R.string.settings_ui_restore_default)
-            isIconSpaceReserved = false
+            setSettingsIcon(R.drawable.ic_baseline_settings_backup_restore_24)
             // Reset touches seven values at once and cannot be undone from this page, so it keeps
             // a confirmation step that the single-value rows deliberately do not have.
             setOnPreferenceClickListener {
@@ -150,7 +128,7 @@ class SettingsUiAppearanceFragment : PaddingPreferenceFragment() {
         })
         preferenceScreen.addPreference(Preference(requireContext()).apply {
             setSummary(R.string.settings_ui_intro)
-            isIconSpaceReserved = false
+            setSettingsIcon(R.drawable.ic_baseline_info_24)
             isSelectable = false
         })
         render()
@@ -168,7 +146,7 @@ class SettingsUiAppearanceFragment : PaddingPreferenceFragment() {
         entries = options.map { getString(it.second) }.toTypedArray()
         entryValues = options.map { it.first }.toTypedArray()
         isPersistent = false
-        isIconSpaceReserved = false
+        setSettingsIcon(R.drawable.ic_theme_light_dark_24)
         summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
         setOnPreferenceChangeListener { _, value -> changed(value.toString()); true }
     }.also { preferenceScreen.addPreference(it) }
@@ -179,7 +157,11 @@ class SettingsUiAppearanceFragment : PaddingPreferenceFragment() {
             setTitle(title)
             setSummary(summary)
             isPersistent = false
-            isIconSpaceReserved = false
+            setSettingsIcon(when (title) {
+                R.string.settings_ui_pure_black -> R.drawable.ic_baseline_dark_mode_24
+                R.string.settings_ui_follow_keyboard -> R.drawable.ic_baseline_keyboard_24
+                else -> R.drawable.ic_baseline_auto_awesome_24
+            })
             setOnPreferenceChangeListener { _, value -> changed(value as Boolean); true }
         }.also { preferenceScreen.addPreference(it) }
 
@@ -210,17 +192,11 @@ class SettingsUiAppearanceFragment : PaddingPreferenceFragment() {
         mode.value = selection.mode
         pureBlack.isChecked = selection.pureBlack
         pureBlack.isEnabled = selection.mode != SettingsUiPreferences.MODE_LIGHT
-        val dynamic = selection.palette == SettingsUiPreferences.PALETTE_SYSTEM
-        val keyboard = SettingsUiPreferences.usesKeyboardColors(selection)
-        followKeyboard.isChecked = keyboard
-        dynamicColors.isChecked = dynamic
-        dynamicColors.isVisible = !keyboard && SettingsUiPreferences.systemDynamicColorsAvailable()
-        palettes.isVisible = !keyboard && !dynamic
+        val source = SettingsUiPreferences.colorSource(selection)
+        val manual = source == SettingsUiPreferences.COLOR_SOURCE_MANUAL
+        colorSource.update(source)
+        palettes.isEnabled = manual
         palettes.update(selection)
-        recipe.value = selection.recipe
-        recipe.isVisible = !keyboard && !dynamic && selection.palette != SettingsUiPreferences.PALETTE_COMPAT
-        contrast.value = selection.contrast
-        contrast.isVisible = keyboard || !dynamic
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -233,6 +209,46 @@ class SettingsUiAppearanceFragment : PaddingPreferenceFragment() {
         mainHandler.removeCallbacks(rebuildRunnable)
         rebuildScheduled = false
         super.onDestroyView()
+    }
+
+    private class ColorSourcePreference(context: Context) : Preference(context) {
+        private val options = listOf(
+            SettingsUiPreferences.COLOR_SOURCE_KEYBOARD to R.string.settings_ui_source_keyboard,
+            SettingsUiPreferences.COLOR_SOURCE_SYSTEM to R.string.settings_ui_source_system,
+            SettingsUiPreferences.COLOR_SOURCE_MANUAL to R.string.settings_ui_source_manual,
+        )
+        private var selected = SettingsUiPreferences.COLOR_SOURCE_MANUAL
+        init {
+            key = "settings_ui_color_source"
+            layoutResource = R.layout.preference_settings_ui_palettes
+            isSelectable = false
+            isPersistent = false
+        }
+        fun update(source: String) {
+            if (selected != source) { selected = source; notifyChanged() }
+        }
+        override fun onBindViewHolder(holder: PreferenceViewHolder) {
+            super.onBindViewHolder(holder)
+            (holder.findViewById(R.id.settings_ui_palette_title) as TextView).setText(R.string.settings_ui_source_title)
+            val chips = holder.findViewById(R.id.settings_ui_palette_chips) as ChipGroup
+            chips.setOnCheckedStateChangeListener(null)
+            chips.removeAllViews()
+            for ((source, label) in options) {
+                chips.addView(Chip(context).apply {
+                    id = View.generateViewId()
+                    tag = source
+                    setText(label)
+                    isCheckable = true
+                    isChecked = source == selected
+                    isEnabled = SettingsUiPreferences.isColorSourceAvailable(source)
+                    isClickable = isEnabled
+                })
+            }
+            chips.setOnCheckedStateChangeListener { group, ids ->
+                val source = ids.firstOrNull()?.let { group.findViewById<Chip>(it).tag as String }
+                if (source != null && source != selected && !callChangeListener(source)) notifyChanged()
+            }
+        }
     }
 
     private class PalettePreference(
@@ -249,17 +265,27 @@ class SettingsUiAppearanceFragment : PaddingPreferenceFragment() {
         }
         override fun onBindViewHolder(holder: PreferenceViewHolder) {
             super.onBindViewHolder(holder)
+            val title = holder.findViewById(R.id.settings_ui_palette_title) as TextView
+            title.setText(R.string.settings_ui_palette_title)
+            title.alpha = if (isEnabled) 1f else 0.5f
             val chips = holder.findViewById(R.id.settings_ui_palette_chips) as ChipGroup
             chips.setOnCheckedStateChangeListener(null)
             chips.removeAllViews()
+            val enabled = isEnabled
+            chips.isEnabled = enabled
+            val density = context.resources.displayMetrics.density
+            chips.chipSpacingHorizontal = (4 * density).roundToInt()
+            chips.chipSpacingVertical = (2 * density).roundToInt()
             for ((value, label) in options) {
-                val themed = SettingsUiPreferences.themedContext(context, selection.copy(palette = value))
+                val themed = SettingsUiPreferences.themedContext(context, selection.copy(palette = value, followKeyboardTheme = false))
                 chips.addView(Chip(context).apply {
                     id = View.generateViewId()
                     tag = value
                     setText(label)
                     isCheckable = true
-                    isChecked = value == selection.palette
+                    isChecked = value == selection.manualPalette
+                    isEnabled = enabled
+                    isClickable = enabled
                     chipIcon = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(themed.settingsColor(androidx.appcompat.R.attr.colorPrimary))
@@ -267,12 +293,27 @@ class SettingsUiAppearanceFragment : PaddingPreferenceFragment() {
                     }
                     chipIconTint = null
                     isChipIconVisible = true
-                    chipIconSize = 20f * resources.displayMetrics.density
+                    // Compact pills fit four short Chinese labels on a normal phone.
+                    // Keep natural width for longer names and larger accessibility fonts.
+                    chipIconSize = 12f * density
+                    chipStartPadding = 6f * density
+                    chipEndPadding = 6f * density
+                    iconStartPadding = 0f
+                    iconEndPadding = 0f
+                    textStartPadding = 3f * density
+                    textEndPadding = 0f
+                    minimumWidth = (72 * density).roundToInt()
+                    isCheckedIconVisible = false
+                    chipStrokeWidth = density
+                    chipStrokeColor = ColorStateList(
+                        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                        intArrayOf(0, context.settingsColor(androidx.appcompat.R.attr.colorPrimary), 0),
+                    )
                 })
             }
             chips.setOnCheckedStateChangeListener { group, ids ->
                 val selected = ids.firstOrNull()?.let { group.findViewById<Chip>(it).tag as String }
-                if (selected != null && selected != selection.palette) changed(selected)
+                if (isEnabled && selected != null && selected != selection.manualPalette) changed(selected)
             }
         }
     }

@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.ui.main.settings.im
 
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
@@ -636,9 +639,9 @@ class RimeEngineManagerActivity : SettingsUiActivity() {
             return
         }
         var choice = entries.indexOf(selected).takeIf { it >= 0 } ?: entries.indexOf(directories.current).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
+        SettingsChoiceDialogBuilder(this)
             .setTitle(R.string.rime_engine_choose_profile)
-            .setSingleChoiceItems(entries, choice) { _, which -> choice = which }
+            .setSettingsChoices(entries, choice) { _, which -> choice = which }
             .setNegativeButton(android.R.string.cancel) { _, _ -> onCancel() }
             .setPositiveButton(android.R.string.ok) { _, _ -> result(entries[choice]) }
             .setOnCancelListener { onCancel() }

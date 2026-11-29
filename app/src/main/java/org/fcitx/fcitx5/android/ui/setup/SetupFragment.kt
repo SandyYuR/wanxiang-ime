@@ -27,10 +27,20 @@ class SetupFragment : Fragment() {
         val pageBinding = FragmentSetupBinding.inflate(inflater, container, false)
         binding = pageBinding
         pageBinding.pageTitle.text = page.getButtonText(requireContext())
-        pageBinding.pageIcon.setImageResource(when (page) {
-            SetupPage.Enable -> R.drawable.ic_brand_goose
-            SetupPage.Select -> R.drawable.ic_baseline_check_circle_24
-        })
+        when (page) {
+            SetupPage.Enable -> {
+                // Use the installed application icon, including the active build variant.
+                val context = requireContext()
+                pageBinding.pageIcon.imageTintList = null
+                pageBinding.pageIcon.setImageDrawable(context.applicationInfo.loadIcon(context.packageManager))
+                val size = (64 * resources.displayMetrics.density).toInt()
+                pageBinding.pageIcon.layoutParams = pageBinding.pageIcon.layoutParams.apply {
+                    width = size
+                    height = size
+                }
+            }
+            SetupPage.Select -> pageBinding.pageIcon.setImageResource(R.drawable.ic_baseline_check_circle_24)
+        }
         sync()
         return pageBinding.root
     }

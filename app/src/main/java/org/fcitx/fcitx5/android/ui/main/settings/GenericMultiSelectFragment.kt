@@ -48,22 +48,35 @@ class GenericMultiSelectFragment : Fragment() {
     ): View {
         val root = FrameLayout(requireContext())
         containerView = root
+        val page = withSettingsPage(root)
+        val preparing = page.findViewById<View>(R.id.settings_preparing_data)
+        if (isSchemaSelector) preparing?.visibility = View.VISIBLE
         viewLifecycleOwner.lifecycleScope.launch {
-            val loaded = viewModel.fcitx.runOnReady {
-                val raw = getAddonSubConfig(args.addon, args.path)
-                val cfg = raw.findByName("cfg") ?: raw
-                val payload = cfg.findByName(args.option)?.value.orEmpty()
-                val items = parseItems(payload)
-                val current = if (isSchemaSelector) readCurrentSchema() else null
-                Timber.i(
-                    "GenericMultiSelect load addon=%s path=%s option=%s rawItems=%s payloadLen=%d",
-                    args.addon,
-                    args.path,
-                    args.option,
-                    cfg.subItems?.joinToString(",") { it.name },
-                    payload.length
-                )
-                if (isSchemaSelector) annotateSchemes(items, current) else items
+            val loaded = try {
+                viewModel.fcitx.runOnReady {
+                    val raw = getAddonSubConfig(args.addon, args.path)
+                    val cfg = raw.findByName("cfg") ?: raw
+                    val payload = cfg.findByName(args.option)?.value.orEmpty()
+                    val items = parseItems(payload)
+                    val current = if (isSchemaSelector) readCurrentSchema() else null
+                    Timber.i(
+                        "GenericMultiSelect load addon=%s path=%s option=%s rawItems=%s payloadLen=%d",
+                        args.addon,
+                        args.path,
+                        args.option,
+                        cfg.subItems?.joinToString(",") { it.name },
+                        payload.length
+                    )
+                    if (isSchemaSelector) annotateSchemes(items, current) else items
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to load scheme selection")
+                if (isAdded) requireContext().toast(R.string.direct_rime_config_unavailable)
+                return@launch
+            } finally {
+                preparing?.visibility = View.GONE
             }
 
             if (isSchemaSelector) {
@@ -121,7 +134,7 @@ class GenericMultiSelectFragment : Fragment() {
             }
             isLoading = false
         }
-        return withSettingsPage(root)
+        return page
     }
 
     private suspend fun org.fcitx.fcitx5.android.core.FcitxAPI.readRuntimeSettings(schema: String): List<RuntimeSetting> {

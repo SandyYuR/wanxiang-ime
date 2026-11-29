@@ -18,7 +18,7 @@ class OperationStatusView @JvmOverloads constructor(context: Context, attrs: Att
     enum class State { IDLE, WORKING, SUCCESS, ERROR }
     private val content = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(16), dp(16), dp(16))
+        setPadding(dp(12), dp(12), dp(12), dp(12))
     }
     val heading = MaterialTextView(context).apply {
         setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
@@ -44,14 +44,14 @@ class OperationStatusView @JvmOverloads constructor(context: Context, attrs: Att
     private val progress = LinearProgressIndicator(context).apply { isIndeterminate = true }
 
     init {
-        radius = dp(20).toFloat()
+        radius = dp(10).toFloat()
         cardElevation = 0f
         strokeWidth = 0
         addView(content, LayoutParams(-1, -2))
         content.addView(heading, LinearLayout.LayoutParams(-1, -2))
         content.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         content.addView(detailsButton, LinearLayout.LayoutParams(-2, -2))
-        content.addView(progress, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        content.addView(progress, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         show("", "")
     }
 
@@ -61,7 +61,7 @@ class OperationStatusView @JvmOverloads constructor(context: Context, attrs: Att
         detail.text = message
         val error = state == State.ERROR
         val surface = if (error) com.google.android.material.R.attr.colorErrorContainer
-            else com.google.android.material.R.attr.colorSurfaceContainerHigh
+            else com.google.android.material.R.attr.colorSurfaceContainerLow
         val foreground = if (error) com.google.android.material.R.attr.colorOnErrorContainer
             else com.google.android.material.R.attr.colorOnSurface
         setCardBackgroundColor(context.settingsColor(surface))

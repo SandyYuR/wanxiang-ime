@@ -25,8 +25,7 @@ class UiSettingsBackupAgent : BackupAgentHelper() {
 
 internal object UiSettingsBackup {
     const val FILE = "system_backup_ui"
-    private val strings = setOf("settings_ui_mode", "settings_ui_palette", "settings_ui_recipe",
-        "settings_ui_contrast", "settings_ui_manual_palette")
+    private val strings = setOf("settings_ui_mode", "settings_ui_palette", "settings_ui_manual_palette")
     private val booleans = setOf("settings_ui_initialized", "settings_ui_pure_black", "settings_ui_follow_keyboard_theme")
 
     fun copy(source: SharedPreferences, target: SharedPreferences, clear: Boolean) {

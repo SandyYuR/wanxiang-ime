@@ -1035,7 +1035,8 @@
 
     <!-- 設定首頁分組 -->
     <string name="settings_home_category_rime_engine">中州韻引擎</string>
-    <string name="settings_home_rime_engine_summary">輸入方案、部署與使用者詞典</string>
+    <string name="settings_home_rime_engine_summary">引擎變體、部署與使用者詞典</string>
+    <string name="settings_home_input_schemes_summary">啟用方案，設定拼寫、輔助碼等</string>
     <string name="settings_home_rime_scheme_updates_summary">萬象更新與自訂方案更新</string>
 
     <string name="settings_home_category_daily">日常調整</string>
@@ -1116,6 +1117,7 @@
     <string name="settings_ui_palette_compat">相容紫</string>
     <string name="settings_ui_palette_sea_salt">海鹽</string>
     <string name="settings_ui_palette_pine">松林</string>
+    <string name="settings_ui_palette_morandi">莫蘭迪綠</string>
     <string name="settings_ui_palette_berry">莓果</string>
     <string name="settings_ui_palette_amber">琥珀</string>
     <string name="settings_ui_palette_wisteria">紫藤</string>
@@ -1211,7 +1213,7 @@
     <string name="rime_input_types_failed">切換輸入類型失敗</string>
     <string name="rime_schema_current">目前方案</string>
     <string name="rime_input_types_for_scheme">輸入類型 · %1$s</string>
-    <string name="rime_schema_selector_title">啟用的輸入方案</string>
+    <string name="rime_schema_selector_title">輸入方案</string>
     <string name="rime_engine_variants_summary">選擇內建、匯入或外掛引擎</string>
     <string name="rime_engine_variants_description">選擇要使用的 Rime 引擎及其工作目錄。外部引擎無法使用時，會自動切回內建引擎。</string>
     <string name="rime_engine_loading">正在讀取引擎和工作目錄…</string>
@@ -1280,4 +1282,7 @@
     <string name="text_keyboard_layout_space_label">空白鍵標籤</string>
     <string name="text_keyboard_layout_space_label_hint">留空時自動顯示目前的方案名稱（或中文／ASCII 狀態）。</string>
     <string name="theme_library_subtitle">管理鍵盤主題\n與外觀細節</string>
+    <string name="settings_rime_section_engine">引擎與方案</string>
+    <string name="settings_rime_section_data">資料管理</string>
+    <string name="settings_rime_section_maintenance">維護</string>
 </resources>

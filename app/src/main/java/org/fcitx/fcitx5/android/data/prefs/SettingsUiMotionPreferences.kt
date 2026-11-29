@@ -14,9 +14,9 @@ object SettingsUiMotionPreferences {
     const val KEY_RETURN = "settings_ui_motion_return"
     const val KEY_DURATION = "settings_ui_motion_duration"
     const val KEY_PREDICTIVE = "settings_ui_motion_predictive"
-    const val DURATION_FAST = 350L
-    const val DURATION_STANDARD = 500L
-    const val DURATION_SLOW = 650L
+    const val DURATION_FAST = 180L
+    const val DURATION_STANDARD = 240L
+    const val DURATION_SLOW = 320L
 
     enum class Style(val value: String) {
         FOLLOW("follow"), HORIZONTAL("horizontal"), VERTICAL("vertical"),
@@ -29,7 +29,7 @@ object SettingsUiMotionPreferences {
     }
 
     data class Selection(
-        val enter: Style = Style.HORIZONTAL,
+        val enter: Style = Style.FADE,
         val returning: Style = Style.FOLLOW,
         val durationMillis: Long = DURATION_STANDARD,
         val predictiveBack: Boolean = false
@@ -40,15 +40,15 @@ object SettingsUiMotionPreferences {
 
     fun read(context: Context): Selection {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        val enter = Style.fromValue(prefs.getString(KEY_ENTER, null), Style.HORIZONTAL)
-            .takeUnless { it == Style.FOLLOW } ?: Style.HORIZONTAL
+        val enter = Style.fromValue(prefs.getString(KEY_ENTER, null), Style.FADE)
+            .takeUnless { it == Style.FOLLOW } ?: Style.FADE
         return Selection(
             enter = enter,
             returning = Style.fromValue(prefs.getString(KEY_RETURN, null), Style.FOLLOW),
             // Preserve the selected speed tier from the original 180/300/450 ms settings.
             durationMillis = when (prefs.getString(KEY_DURATION, null)?.toLongOrNull()) {
-                180L, DURATION_FAST -> DURATION_FAST
-                450L, DURATION_SLOW -> DURATION_SLOW
+                350L, DURATION_FAST -> DURATION_FAST
+                450L, 650L, DURATION_SLOW -> DURATION_SLOW
                 else -> DURATION_STANDARD
             },
             predictiveBack = prefs.getBoolean(KEY_PREDICTIVE, false)

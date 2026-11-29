@@ -4,7 +4,9 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+
 
 import android.content.Intent
 import android.os.Bundle
@@ -57,10 +59,10 @@ class TextKeyboardLayoutProfilePickerActivity : SettingsUiActivity() {
         }.toTypedArray()
         val selected = sortedProfiles.indexOf(current).coerceAtLeast(0)
 
-        pickerDialog = MaterialAlertDialogBuilder(this)
+        pickerDialog = SettingsChoiceDialogBuilder(this)
             .setTitle(R.string.text_keyboard_layout_file_select_title)
-            .setSingleChoiceItems(labels, selected) { dialog, which ->
-                val target = sortedProfiles.getOrNull(which) ?: return@setSingleChoiceItems
+            .setSettingsChoices(labels, selected) { dialog, which ->
+                val target = sortedProfiles.getOrNull(which) ?: return@setSettingsChoices
                 AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.setValue(target)
                 ConfigProviders.provider = ConfigProviders.provider
                 toast(

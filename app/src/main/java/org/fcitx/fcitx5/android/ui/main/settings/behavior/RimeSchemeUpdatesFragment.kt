@@ -28,17 +28,17 @@ class RimeSchemeUpdatesFragment : PaddingPreferenceFragment() {
                     key = "restore_bundled_wanxiang"
                     isPersistent = false
                     setup(context.getString(R.string.bundled_wanxiang_restore),
-                        context.getString(R.string.bundled_wanxiang_restore_summary)) {
+                        context.getString(R.string.bundled_wanxiang_restore_summary), R.drawable.ic_baseline_settings_backup_restore_24) {
                         startActivity(Intent(context, RimeImportActivity::class.java)
                             .putExtra(RimeImportActivity.EXTRA_BUNDLED_WANXIANG, true))
                     }
                     widgetLayoutResource = R.layout.preference_settings_navigation
                 })
             }
-            addPreference(R.string.wanxiang_update, R.string.wanxiang_update_summary) {
+            addPreference(R.string.wanxiang_update, R.string.wanxiang_update_summary, icon = R.drawable.ic_baseline_sync_24) {
                 startActivity(Intent(context, WanxiangUpdateActivity::class.java))
             }
-            addPreference(R.string.scheme_update_title, R.string.scheme_update_summary) {
+            addPreference(R.string.scheme_update_title, R.string.scheme_update_summary, icon = R.drawable.ic_settings_download) {
                 startActivity(Intent(context, RimeSchemeUpdateActivity::class.java))
             }
         }

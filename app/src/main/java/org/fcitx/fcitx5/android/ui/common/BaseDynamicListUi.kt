@@ -299,7 +299,7 @@ abstract class BaseDynamicListUi<T>(
     }
 
     override val root = coordinatorLayout {
-        backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurfaceContainer)
+        backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurface)
         add(recyclerView, defaultLParams {
             height = matchParent
             width = matchParent

@@ -141,11 +141,8 @@ object SettingsSearchIndex {
     private val PREFERENCE_KEYS: Map<Int, String> = mapOf(
         R.string.settings_ui_mode_title to "settings_ui_mode",
         R.string.settings_ui_pure_black to "settings_ui_pure_black",
-        R.string.settings_ui_follow_keyboard to "settings_ui_follow_keyboard_theme",
-        R.string.settings_ui_dynamic_colors to "settings_ui_dynamic_colors",
+        R.string.settings_ui_source_title to "settings_ui_color_source",
         R.string.settings_ui_palette_title to "settings_ui_palette",
-        R.string.settings_ui_recipe_title to "settings_ui_recipe",
-        R.string.settings_ui_contrast_title to "settings_ui_contrast",
         R.string.settings_ui_motion_enter to "settings_ui_motion_enter",
         R.string.settings_ui_motion_return to "settings_ui_motion_return",
         R.string.settings_ui_motion_duration to "settings_ui_motion_duration",
@@ -324,8 +321,8 @@ object SettingsSearchIndex {
             route = rimeRoute(context)
         ),
         SettingsSearchEntry(
-            R.string.rime_input_types, P_RIME,
-            listOf("input types", "输入类型", "双拼", "自然码", "小鹤", "输入方案", "prisms"),
+            R.string.rime_schema_selector_title, P_RIME,
+            listOf("input types", "enabled schemes", "输入类型", "启用的输入方案", "双拼", "自然码", "小鹤", "输入方案", "九键", "prisms"),
             route = SettingsRoute.MultiSelect(
                 context.getString(R.string.rime_schema_selector_title),
                 "rime", "schema-selector", "Items", 1
@@ -422,28 +419,13 @@ object SettingsSearchIndex {
             route = SettingsRoute.SettingsUiAppearance
         ),
         SettingsSearchEntry(
-            R.string.settings_ui_follow_keyboard, P_OCCASIONAL + R.string.settings_ui_appearance,
-            listOf("keyboard theme colors", "键盘取色", "跟随主题", "和谐配色"),
-            route = SettingsRoute.SettingsUiAppearance
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_dynamic_colors, P_OCCASIONAL + R.string.settings_ui_appearance,
-            listOf("monet", "dynamic color", "壁纸配色"),
+            R.string.settings_ui_source_title, P_OCCASIONAL + R.string.settings_ui_appearance,
+            listOf("keyboard theme colors", "键盘取色", "跟随主题", "主题取色", "monet", "dynamic color", "壁纸配色", "系统动态取色", "系统取色", "自选颜色"),
             route = SettingsRoute.SettingsUiAppearance
         ),
         SettingsSearchEntry(
             R.string.settings_ui_palette_title, P_OCCASIONAL + R.string.settings_ui_appearance,
-            listOf("palette", "accent", "手动配色", "色系"),
-            route = SettingsRoute.SettingsUiAppearance
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_recipe_title, P_OCCASIONAL + R.string.settings_ui_appearance,
-            listOf("palette style", "cmf", "tonal", "色彩风格"),
-            route = SettingsRoute.SettingsUiAppearance
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_contrast_title, P_OCCASIONAL + R.string.settings_ui_appearance,
-            listOf("contrast", "可读性"),
+            listOf("palette", "accent", "手动配色", "色系", "莫兰迪绿", "morandi"),
             route = SettingsRoute.SettingsUiAppearance
         ),
         SettingsSearchEntry(

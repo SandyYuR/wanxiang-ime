@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.ui.main.wanxiang
 
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -128,7 +131,7 @@ class WanxiangAdvancedActivity : SettingsUiActivity() {
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(12))
-            setBackgroundColor(settingsColor(com.google.android.material.R.attr.colorSurfaceContainerHigh))
+            setBackgroundColor(settingsColor(com.google.android.material.R.attr.colorSurfaceContainerLow))
         }
         footerSummary = text("").apply { setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant)) }
         footer.addView(footerSummary)
@@ -270,7 +273,7 @@ class WanxiangAdvancedActivity : SettingsUiActivity() {
     else row.help.lineSequence().firstOrNull { it.any { c -> c in '\u4e00'..'\u9fff' } }?.take(70) ?: row.path.substringAfterLast('/')
 
     private fun addRow(row: WanxiangAdvancedViewModel.Row, state: WanxiangAdvancedViewModel.State) {
-        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12)); minimumHeight = dp(64) }
+        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12)); minimumHeight = dp(48) }
         val readOnly = row.path == "schema/schema_id"
         if (row.type == WanxiangYaml.Type.BOOLEAN) {
             container.addView(MaterialSwitch(this).apply {
@@ -338,7 +341,7 @@ class WanxiangAdvancedActivity : SettingsUiActivity() {
         if (common == WanxiangCommonSettings.Key.PAGING || common == WanxiangCommonSettings.Key.GRAMMAR) {
             val choices = resources.getStringArray(if (common == WanxiangCommonSettings.Key.PAGING) R.array.wanxiang_paging_choices else R.array.wanxiang_grammar_choices)
             var selection = (node as ScalarNode).value.toInt()
-            val dialog = MaterialAlertDialogBuilder(this).setTitle(title(row)).setSingleChoiceItems(choices, selection) { _, index ->
+            val dialog = SettingsChoiceDialogBuilder(this).setTitle(title(row)).setSettingsChoices(choices, selection) { _, index ->
                 selection = index; model.pending = model.pending?.copy(value = yaml.dump(yaml.scalar(index)))
             }.setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok) { _, _ ->
                 runCatching { model.editPending(yaml.dump(yaml.scalar(selection))) }.onFailure(::showError)
@@ -404,7 +407,7 @@ class WanxiangAdvancedActivity : SettingsUiActivity() {
             actions.addView(EditorUi.button(this, label, tonal = true) {
                 runCatching {
                     val node = value.result() as? MappingNode ?: return@runCatching
-                    MaterialAlertDialogBuilder(this).setTitle(label).setSingleChoiceItems(options.toTypedArray(), presets.selected(node, options)) { dialog, index ->
+                    SettingsChoiceDialogBuilder(this).setTitle(label).setSettingsChoices(options.toTypedArray(), presets.selected(node, options)) { dialog, index ->
                         value.replaceRoot(presets.select(node, options[index], aux, stroke)); dialog.dismiss()
                     }.setNegativeButton(android.R.string.cancel, null).show()
                 }.onFailure(::showError)

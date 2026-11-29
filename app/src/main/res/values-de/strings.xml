@@ -6,7 +6,8 @@
     <string name="input_methods">Eingabemethoden</string>
     <string name="rime_settings">Rime-Einstellungen</string>
     <string name="settings_home_category_rime_engine">Rime-Engine</string>
-    <string name="settings_home_rime_engine_summary">Schemata, Bereitstellung und Benutzerwörterbuch</string>
+    <string name="settings_home_rime_engine_summary">Engine-Varianten, Bereitstellung und Benutzerwörterbuch</string>
+    <string name="settings_home_input_schemes_summary">Schemata aktivieren und Eingabeoptionen einstellen</string>
     <string name="settings_home_rime_scheme_updates_summary">Wanxiang-Update und benutzerdefiniertes Schema-Update</string>
     <string name="rime_input_types">Eingabetyp</string>
     <string name="rime_input_types_evo_only">Nur mit der librime-evo-Engine verfügbar</string>
@@ -18,7 +19,7 @@
     <string name="rime_input_types_failed">Eingabetyp konnte nicht gewechselt werden</string>
     <string name="rime_schema_current">Aktuelles Schema</string>
     <string name="rime_input_types_for_scheme">Eingabetyp · %1$s</string>
-    <string name="rime_schema_selector_title">Aktivierte Schemata</string>
+    <string name="rime_schema_selector_title">Eingabeschemata</string>
 
     <string name="addons">Addons</string>
     <string name="conf">Konfiguration</string>

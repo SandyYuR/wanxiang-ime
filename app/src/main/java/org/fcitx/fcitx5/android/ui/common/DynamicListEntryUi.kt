@@ -56,14 +56,16 @@ class DynamicListEntryUi(override val ctx: Context) : Ui {
     val checkBox = MaterialCheckBox(ctx).apply { id = View.generateViewId() }
 
     val nameText = textView {
-        setPaddingDp(0, 16, 0, 16)
+        setPaddingDp(0, 9, 0, 9)
         textAppearance = ctx.resolveThemeAttribute(android.R.attr.textAppearanceListItem)
+        textSize = 15f
     }
 
     val subText = textView {
-        setPaddingDp(0, 0, 0, 12)
+        setPaddingDp(0, 0, 0, 6)
         visibility = View.GONE
         textAppearance = ctx.resolveThemeAttribute(android.R.attr.textAppearanceSmall)
+        textSize = 13f
         setTextColor(settingsColor(android.R.attr.textColorSecondary))
     }
 
@@ -91,12 +93,12 @@ class DynamicListEntryUi(override val ctx: Context) : Ui {
         textSize = 13f
         minWidth = 0
         minimumWidth = 0
-        minHeight = 0
-        minimumHeight = 0
+        minHeight = dp(48)
+        minimumHeight = dp(48)
         insetTop = 0
         insetBottom = 0
         setPadding(dp(12), dp(6), dp(8), dp(6))
-        cornerRadius = dp(18)
+        cornerRadius = dp(8)
         setSingleLine(true)
         maxWidth = dp(160)
         ellipsize = TextUtils.TruncateAt.END
@@ -117,8 +119,8 @@ class DynamicListEntryUi(override val ctx: Context) : Ui {
 
     override val root: View = constraintLayout {
         layoutParams = ViewGroup.LayoutParams(matchParent, wrapContent)
-        backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurfaceContainer)
-        minHeight = styledDimenPxSize(android.R.attr.listPreferredItemHeightSmall)
+        backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurface)
+        minHeight = dp(48)
 
         val paddingStart = styledDimenPxSize(android.R.attr.listPreferredItemPaddingStart)
 
@@ -171,14 +173,14 @@ class DynamicListEntryUi(override val ctx: Context) : Ui {
         })
 
         add(editButton, lParams {
-            width = dp(53)
+            width = dp(48)
             height = matchConstraints
             centerVertically()
             before(settingsButton)
         })
 
         add(settingsButton, lParams {
-            width = dp(53)
+            width = dp(48)
             height = matchConstraints
             centerVertically()
             endOfParent()

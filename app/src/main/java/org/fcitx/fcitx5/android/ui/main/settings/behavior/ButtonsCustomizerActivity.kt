@@ -28,7 +28,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.widget.ListPopupWindow
 import org.fcitx.fcitx5.android.ui.common.SettingsUiActivity
+import org.fcitx.fcitx5.android.ui.common.showSettingsChoices
 import com.google.android.material.appbar.MaterialToolbar as Toolbar
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -101,7 +103,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
 
     private val toolbar by lazy {
         Toolbar(this).apply {
-            backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurfaceContainer)
+            backgroundColor = settingsColor(com.google.android.material.R.attr.colorSurface)
             setTitleTextColor(settingsColor(android.R.attr.textColorPrimary))
             elevation = 0f
         }
@@ -152,6 +154,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
         }
     }
 
+    private var addButtonPopup: ListPopupWindow? = null
     private val provider: ConfigProvider = ConfigProviders.provider
     private val theme: Theme by lazy { ThemeManager.activeTheme }
 
@@ -223,6 +226,12 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
         // reverting to what is on disk.
         savedInstanceState?.let(::restoreDraft)
         buildUi()
+    }
+
+    override fun onStop() {
+        addButtonPopup?.dismiss()
+        addButtonPopup = null
+        super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1317,17 +1326,12 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                             button.id !in currentIds
                         }
                         
-                        // Show a popup menu with available buttons
-                        val popup = android.widget.PopupMenu(this@ButtonsCustomizerActivity, holder.ui.root)
-                        availableDefs.forEachIndexed { index, buttonDef ->
-                            popup.menu.add(Menu.NONE, index, index, getString(buttonDef.labelRes))
-                        }
-                        val customLabel = getString(R.string.edit_button_new_custom)
-                        val customItemId = availableDefs.size
-                        popup.menu.add(Menu.NONE, customItemId, customItemId, customLabel)
-                        popup.setOnMenuItemClickListener { menuItem ->
+                        val labels = availableDefs.map { getString(it.labelRes) } +
+                            getString(R.string.edit_button_new_custom)
+                        addButtonPopup?.dismiss()
+                        addButtonPopup = showSettingsChoices(holder.ui.root, labels, selected = -1) { index ->
                             val targetSection = if (isKawaiiBar) Section.KawaiiBar else Section.StatusArea
-                            if (menuItem.itemId == customItemId) {
+                            if (index == availableDefs.size) {
                                 val customId = generateCustomButtonId()
                                 val newButton = ConfigurableButton(
                                     id = customId,
@@ -1343,7 +1347,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                                     if (editAt >= 0) openButtonEditor(newButton, editAt, targetSection)
                                 }
                             } else {
-                                val buttonDef = availableDefs.getOrNull(menuItem.itemId)
+                                val buttonDef = availableDefs.getOrNull(index)
                                 if (buttonDef != null) {
                                     if (buttonDef.id == "js_tools") {
                                         selectJsApp { selected ->
@@ -1354,9 +1358,11 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                                     }
                                 }
                             }
-                            true
+                        }?.also { popup ->
+                            popup.setOnDismissListener {
+                                if (addButtonPopup === popup) addButtonPopup = null
+                            }
                         }
-                        popup.show()
                     }
                 }
                 is ButtonViewHolder -> {

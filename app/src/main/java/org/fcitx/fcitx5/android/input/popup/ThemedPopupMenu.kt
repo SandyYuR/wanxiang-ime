@@ -4,6 +4,10 @@
  */
 package org.fcitx.fcitx5.android.input.popup
 
+import org.fcitx.fcitx5.android.ui.common.ChoiceWidth
+import org.fcitx.fcitx5.android.ui.common.measureChoiceWidth
+import org.fcitx.fcitx5.android.ui.common.availableChoiceWidth
+
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -42,12 +46,13 @@ class ThemedPopupMenu(
 
     private var popup: ListPopupWindow? = null
 
-    fun show(anchor: View, items: List<Item>) {
+    fun show(anchor: View, items: List<Item>, width: ChoiceWidth = ChoiceWidth.fixed(196)) {
         dismiss()
         if (items.isEmpty()) return
 
+        val adapter = Adapter(context, theme, items)
         val listPopup = ListPopupWindow(context).apply {
-            setAdapter(Adapter(context, theme, items))
+            setAdapter(adapter)
             anchorView = anchor
             // Candidate actions belong to the current IME editor; taking focus away can
             // finish/rebind that editor while its asynchronous action is still pending.
@@ -55,9 +60,7 @@ class ThemedPopupMenu(
             // so outside touches are consumed without taking focus from the editor.
             isModal = !preserveEditorFocus
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
-            width = context.dp(196).coerceAtMost(
-                context.resources.displayMetrics.widthPixels - context.dp(24)
-            )
+            this.width = measureChoiceWidth(context, adapter, availableChoiceWidth(anchor), width)
             setBackgroundDrawable(GradientDrawable().apply {
                 cornerRadius = context.dp(4f)
                 setColor(theme.backgroundColor)
@@ -125,6 +128,9 @@ class ThemedPopupMenu(
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(horizontalPadding, 0, horizontalPadding, 0)
                     minHeight = rowHeight
+                    isSingleLine = false
+                    maxLines = Int.MAX_VALUE
+                    ellipsize = null
                     setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
                     setTextColor(if (item.enabled) theme.keyTextColor else disabledTextColor)
                     setTypeface(null, if (item.bold) Typeface.BOLD else Typeface.NORMAL)
@@ -141,7 +147,7 @@ class ThemedPopupMenu(
                     }
                     layoutParams = AbsListView.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        rowHeight
+                        ViewGroup.LayoutParams.WRAP_CONTENT
                     )
                 }
             }

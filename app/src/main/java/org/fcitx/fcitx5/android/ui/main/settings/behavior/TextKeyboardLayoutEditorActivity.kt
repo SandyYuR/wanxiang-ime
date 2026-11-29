@@ -4,6 +4,9 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+
 import org.fcitx.fcitx5.android.ui.common.MaterialSpinner
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
@@ -3472,10 +3475,10 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             .sortedWith(compareBy({ it != UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE }, { it }))
         val labels = sortedProfiles.map { displayProfile(it) }.toTypedArray()
         val selected = sortedProfiles.indexOf(currentLayoutProfile).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
+        SettingsChoiceDialogBuilder(this)
             .setTitle(R.string.text_keyboard_layout_file_switch)
-            .setSingleChoiceItems(labels, selected) { dialog, which ->
-                val target = sortedProfiles.getOrNull(which) ?: return@setSingleChoiceItems
+            .setSettingsChoices(labels, selected) { dialog, which ->
+                val target = sortedProfiles.getOrNull(which) ?: return@setSettingsChoices
                 if (target != currentLayoutProfile) {
                     switchToLayoutProfile(target)
                 }

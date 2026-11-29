@@ -1079,7 +1079,8 @@
 
     <!-- 设置首页分组 -->
     <string name="settings_home_category_rime_engine">Rime engine</string>
-    <string name="settings_home_rime_engine_summary">Schemes, deployment and user dictionary</string>
+    <string name="settings_home_rime_engine_summary">Engine variants, deployment and user dictionary</string>
+    <string name="settings_home_input_schemes_summary">Enable schemes and configure spelling, auxiliary codes and other options</string>
     <string name="settings_home_rime_scheme_updates_summary">Wanxiang update and custom scheme update</string>
     <string name="settings_home_category_daily">Everyday</string>
     <string name="settings_home_category_more">Occasional</string>
@@ -1153,12 +1154,17 @@
     <string name="settings_ui_mode_light">Light</string>
     <string name="settings_ui_mode_dark">Dark</string>
     <string name="settings_ui_color_title">Color scheme</string>
+    <string name="settings_ui_source_title">Color source</string>
+    <string name="settings_ui_source_keyboard">Keyboard theme</string>
+    <string name="settings_ui_source_system">System colors</string>
+    <string name="settings_ui_source_manual">Custom colors</string>
     <string name="settings_ui_palette_title">Color family</string>
     <string name="settings_ui_palette_button">Color family: %1$s</string>
     <string name="settings_ui_palette_system">System dynamic colors</string>
     <string name="settings_ui_palette_compat">Compatibility purple</string>
     <string name="settings_ui_palette_sea_salt">Sea salt</string>
     <string name="settings_ui_palette_pine">Pine</string>
+    <string name="settings_ui_palette_morandi">Morandi green</string>
     <string name="settings_ui_palette_berry">Berry</string>
     <string name="settings_ui_palette_amber">Amber</string>
     <string name="settings_ui_palette_wisteria">Wisteria</string>
@@ -1254,7 +1260,7 @@
     <string name="rime_input_types_failed">Failed to switch input type</string>
     <string name="rime_schema_current">Current scheme</string>
     <string name="rime_input_types_for_scheme">Input type · %1$s</string>
-    <string name="rime_schema_selector_title">Enabled schemes</string>
+    <string name="rime_schema_selector_title">Input schemes</string>
     <string name="rime_engine_variants_summary">Choose a built-in, imported, or provider engine</string>
     <string name="rime_engine_variants_description">Choose a Rime engine and its working directory. If an external engine is unavailable, the built-in engine takes over.</string>
     <string name="rime_engine_loading">Reading engines and working directories…</string>
@@ -1319,4 +1325,7 @@
     <string name="theme_library_icons">Icons</string>
     <string name="theme_library_subtitle">Manage keyboard themes\nand appearance details</string>
     <string name="keyboard_font_choose_type">Choose font</string>
+    <string name="settings_rime_section_engine">Engine and schemes</string>
+    <string name="settings_rime_section_data">Data management</string>
+    <string name="settings_rime_section_maintenance">Maintenance</string>
 </resources>

@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.ui.main
 import android.animation.TimeInterpolator
 import androidx.fragment.app.Fragment
 import androidx.transition.Transition
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.google.android.material.transition.FadeProvider
 import com.google.android.material.transition.MaterialFade
 import com.google.android.material.transition.MaterialSharedAxis
@@ -62,7 +63,7 @@ internal fun Fragment.applySettingsPageMotion(
         }
         return result?.apply {
             duration = selection.durationMillis
-            interpolator = SettingsNavigationEasing
+            interpolator = if (style == Style.FADE) FastOutSlowInInterpolator() else SettingsNavigationEasing
         }
     }
 

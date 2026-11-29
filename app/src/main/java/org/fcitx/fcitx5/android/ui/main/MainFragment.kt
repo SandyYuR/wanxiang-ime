@@ -126,7 +126,7 @@ class MainFragment : PaddingPreferenceFragment() {
             override fun onBindViewHolder(holder: PreferenceViewHolder) {
                 super.onBindViewHolder(holder)
                 (holder.findViewById(android.R.id.summary) as? TextView)?.apply {
-                    maxLines = 1
+                    maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
                 }
             }
@@ -154,9 +154,16 @@ class MainFragment : PaddingPreferenceFragment() {
             addCategory(getString(R.string.settings_home_category_rime_engine)) {
                 addDestinationPreference(
                     R.string.rime_settings,
-                    R.drawable.ic_status_rime,
+                    R.drawable.ic_settings_line_engine,
                     SettingsRoute.InputMethodConfig(rimeSettingsTitle, "rime"),
                     R.string.settings_home_rime_engine_summary
+                )
+                addDestinationPreference(
+                    R.string.rime_schema_selector_title,
+                    R.drawable.ic_settings_line_keyboard,
+                    SettingsRoute.MultiSelect(getString(R.string.rime_schema_selector_title),
+                        "rime", "schema-selector", "Items", 1),
+                    R.string.settings_home_input_schemes_summary
                 )
                 addDestinationPreference(
                     R.string.wanxiang_group,
@@ -169,7 +176,7 @@ class MainFragment : PaddingPreferenceFragment() {
             addCategory(getString(R.string.settings_home_category_daily)) {
                 addDestinationPreference(
                     R.string.settings_group_input,
-                    R.drawable.ic_status_rime,
+                    R.drawable.ic_settings_line_list,
                     SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT),
                     R.string.settings_group_input_summary
                 )
@@ -198,7 +205,7 @@ class MainFragment : PaddingPreferenceFragment() {
             addCategory(getString(R.string.settings_home_category_more)) {
                 addDestinationPreference(
                     R.string.settings_ui_appearance,
-                    R.drawable.ic_baseline_palette_24,
+                    R.drawable.ic_settings_line_sliders,
                     SettingsRoute.SettingsUiAppearance,
                     R.string.settings_ui_appearance_summary
                 )
@@ -206,13 +213,13 @@ class MainFragment : PaddingPreferenceFragment() {
                 // 与「兼容性开关」这种一次性配置混在一页里互相干扰。
                 addDestinationPreference(
                     R.string.settings_group_data,
-                    R.drawable.ic_baseline_settings_backup_restore_24,
+                    R.drawable.ic_settings_line_database,
                     SettingsRoute.DataBackup,
                     R.string.settings_group_data_summary
                 )
                 addDestinationPreference(
                     R.string.settings_group_advanced,
-                    R.drawable.ic_baseline_more_horiz_24,
+                    R.drawable.ic_settings_line_sliders,
                     SettingsRoute.Advanced,
                     R.string.settings_group_advanced_summary
                 )

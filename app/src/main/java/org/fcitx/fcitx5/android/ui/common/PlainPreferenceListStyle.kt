@@ -7,10 +7,14 @@ package org.fcitx.fcitx5.android.ui.common
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.TextView
+import androidx.preference.ListPreference
+import android.widget.LinearLayout
+import android.view.Gravity
 import androidx.preference.PreferenceCategory
 import androidx.preference.Preference
 import androidx.preference.PreferenceGroup
@@ -20,14 +24,12 @@ import androidx.preference.PreferenceViewHolder
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.R as MaterialR
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.shape.CornerFamily
-import com.google.android.material.shape.MaterialShapeDrawable
-import com.google.android.material.shape.ShapeAppearanceModel
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchPreference
 import java.util.WeakHashMap
 
-/** Applies the tonal, segmented-list treatment used by the Material 3 settings references. */
-class ExpressivePreferenceListStyle(
+/** Flat settings rows with a quiet search field and restrained section spacing. */
+class PlainPreferenceListStyle(
     private val recyclerView: RecyclerView,
     private val screen: () -> PreferenceGroup
 ) : RecyclerView.ItemDecoration(), RecyclerView.OnChildAttachStateChangeListener {
@@ -66,6 +68,10 @@ class ExpressivePreferenceListStyle(
         override fun onViewDetachedFromWindow(view: View) = removeDrawListener()
     }
     private val beforeDraw = ViewTreeObserver.OnPreDrawListener {
+        if (recyclerView.adapter !== observedAdapter) {
+            observeAdapter()
+            refresh()
+        }
         // Preference binding can replace a row's background without detaching its holder.
         // Restore only replaced backgrounds, so switches and custom controls keep their shape.
         for (index in 0 until recyclerView.childCount) {
@@ -97,7 +103,7 @@ class ExpressivePreferenceListStyle(
     }
 
     fun attach() {
-        recyclerView.setBackgroundColor(color(MaterialR.attr.colorSurfaceContainer, Color.WHITE))
+        recyclerView.setBackgroundColor(color(MaterialR.attr.colorSurface, Color.WHITE))
         recyclerView.addItemDecoration(this)
         recyclerView.addOnChildAttachStateChangeListener(this)
         recyclerView.addOnAttachStateChangeListener(attachment)
@@ -129,15 +135,15 @@ class ExpressivePreferenceListStyle(
         val position = parent.getChildAdapterPosition(view)
         if (position == RecyclerView.NO_POSITION || position >= adapter.itemCount) return
 
-        outRect.left = dp(16f)
-        outRect.right = dp(16f)
+        outRect.left = dp(12f)
+        outRect.right = dp(12f)
         if (preferenceAt(position) is PreferenceCategory) {
-            outRect.top = dp(if (position == 0) 8f else 20f)
-            outRect.bottom = dp(8f)
+            outRect.top = dp(if (position == 0) 8f else 18f)
+            outRect.bottom = dp(4f)
         } else {
-            val search = preferenceAt(position)?.key == SettingsSearchPreference.KEY
-            outRect.top = dp(if (position == 0 || search) 8f else 1f)
-            outRect.bottom = dp(if (position == adapter.itemCount - 1) 20f else if (search) 0f else 1f)
+            val search = preferenceAt(position) is SettingsSearchPreference
+            outRect.top = dp(if (position == 0 || search) 6f else 0f)
+            outRect.bottom = dp(if (position == adapter.itemCount - 1) 16f else if (search) 6f else 0f)
         }
     }
 
@@ -175,7 +181,11 @@ class ExpressivePreferenceListStyle(
         val position = recyclerView.getChildAdapterPosition(view)
         if (position == RecyclerView.NO_POSITION || position >= adapter.itemCount) return
 
-        val preference = preferenceAt(position) ?: return
+        val preference = preferenceAt(position) ?: run {
+            // Adapter replacement may leave the old position map visible for one frame.
+            positionsDirty = true
+            preferenceAt(position)
+        } ?: return
         (recyclerView.getChildViewHolder(view) as? PreferenceViewHolder)?.apply {
             isDividerAllowedAbove = false
             isDividerAllowedBelow = false
@@ -184,63 +194,59 @@ class ExpressivePreferenceListStyle(
             view.background = null
             rowBackgrounds[view] = null
             view.clipToOutline = false
-            if (preference is PreferenceCategory) styleCategoryTitle(view)
+            styleCategoryTitle(view)
             return
         }
 
-        val previous = if (position > 0) preferenceAt(position - 1) else null
-        val next = if (position + 1 < adapter.itemCount) preferenceAt(position + 1) else null
-        val isSearch = preference.key == SettingsSearchPreference.KEY
-        val shape = rowShape(
-            isSearch = isSearch,
-            isFirst = previous == null || previous is PreferenceCategory ||
-                previous.key == SettingsSearchPreference.KEY || previous.parent !== preference.parent,
-            isLast = next == null || next is PreferenceCategory || next.parent !== preference.parent
-        )
-        val surface = MaterialShapeDrawable(shape).apply {
-            fillColor = ColorStateList.valueOf(
-                color(
-                    if (isSearch) MaterialR.attr.colorSurfaceContainerHigh else MaterialR.attr.colorSurfaceBright,
-                    color(MaterialR.attr.colorSurface, Color.WHITE)
-                )
+        val isSearch = preference is SettingsSearchPreference
+        // A regular row must never paint a second surface over the list. Use only a
+        // bounded ripple mask for feedback; the search field alone owns a tinted fill.
+        view.background = if (isSearch) {
+            GradientDrawable().apply {
+                cornerRadius = dp(10f).toFloat()
+                setColor(color(MaterialR.attr.colorSurfaceContainer, Color.LTGRAY))
+            }
+        } else if (preference.isSelectable) {
+            plainSettingsRowBackground(
+                color(MaterialR.attr.colorOnSurface, Color.BLACK), dp(8f).toFloat()
             )
-        }
-        val mask = MaterialShapeDrawable(shape).apply {
-            fillColor = ColorStateList.valueOf(Color.WHITE)
-        }
-        val ripple = ColorUtils.setAlphaComponent(color(MaterialR.attr.colorOnSurface, Color.BLACK), 20)
-        view.background = if (isSearch || !preference.isSelectable) surface else {
-            RippleDrawable(ColorStateList.valueOf(ripple), surface, mask)
-        }
+        } else null
+        // Right-align short enum values; descriptive summaries retain their own line.
+        styleValue(view, preference is ListPreference)
         rowBackgrounds[view] = view.background
-        view.clipToOutline = true
+        view.clipToOutline = false
     }
 
     private fun styleCategoryTitle(view: View) {
         val title = view.findViewById<TextView>(android.R.id.title) ?: return
-        title.setTextColor(color(androidx.appcompat.R.attr.colorPrimary, Color.DKGRAY))
+        title.setTextColor(color(MaterialR.attr.colorOnSurfaceVariant, Color.DKGRAY))
     }
 
-    private fun rowShape(isSearch: Boolean, isFirst: Boolean, isLast: Boolean): ShapeAppearanceModel {
-        val small = dp(4f).toFloat()
-        val outer = dp(if (isSearch) 28f else 20f).toFloat()
-        return ShapeAppearanceModel.builder()
-            .setAllCorners(CornerFamily.ROUNDED, small)
-            .apply {
-                if (isSearch) {
-                    setAllCornerSizes(outer)
-                } else {
-                    if (isFirst) {
-                        setTopLeftCornerSize(outer)
-                        setTopRightCornerSize(outer)
-                    }
-                    if (isLast) {
-                        setBottomLeftCornerSize(outer)
-                        setBottomRightCornerSize(outer)
-                    }
-                }
-            }
-            .build()
+    private fun styleValue(view: View, isEnum: Boolean) {
+        val column = view.findViewById<LinearLayout>(R.id.settings_row_text) ?: return
+        val title = column.findViewById<TextView>(android.R.id.title) ?: return
+        val summary = column.findViewById<TextView>(android.R.id.summary) ?: return
+        val config = context.resources.configuration
+        val available = (recyclerView.width.takeIf { it > 0 }
+            ?: context.resources.displayMetrics.widthPixels) - dp(104f)
+        val textWidth = title.paint.measureText(title.text.toString()) +
+            summary.paint.measureText(summary.text.toString()) + dp(12f)
+        val inline = isEnum && config.fontScale <= 1.2f && config.screenWidthDp >= 360 &&
+            !summary.text.isNullOrBlank() && textWidth <= available &&
+            title.paint.measureText(title.text.toString()) <= (available - dp(12f)) / 1.85f &&
+            summary.paint.measureText(summary.text.toString()) <= (available - dp(12f)) * 0.85f / 1.85f
+        column.orientation = if (inline) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        column.gravity = if (inline) Gravity.CENTER_VERTICAL else Gravity.START
+        title.layoutParams = LinearLayout.LayoutParams(
+            if (inline) 0 else LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT, if (inline) 1f else 0f)
+        summary.layoutParams = LinearLayout.LayoutParams(
+            if (inline) 0 else LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT, if (inline) 0.85f else 0f
+        ).apply {
+            if (inline) marginStart = dp(12f) else topMargin = dp(3f)
+        }
+        summary.gravity = if (inline) Gravity.END else Gravity.START
     }
 
     private fun color(attribute: Int, fallback: Int): Int =
@@ -248,4 +254,16 @@ class ExpressivePreferenceListStyle(
 
     private fun dp(value: Float): Int =
         (value * context.resources.displayMetrics.density + 0.5f).toInt()
+}
+
+/** No content drawable: at rest every ordinary row exposes the exact same parent surface. */
+internal fun plainSettingsRowBackground(onSurface: Int, radius: Float): RippleDrawable {
+    val mask = GradientDrawable().apply {
+        cornerRadius = radius
+        setColor(Color.WHITE)
+    }
+    return RippleDrawable(
+        ColorStateList.valueOf(ColorUtils.setAlphaComponent(onSurface, 14)),
+        null, mask
+    )
 }
