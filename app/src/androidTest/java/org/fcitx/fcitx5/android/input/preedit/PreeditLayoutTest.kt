@@ -9,12 +9,19 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.util.TypedValue
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.UnderlineSpan
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.test.platform.app.InstrumentationRegistry
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.FormattedText
+import org.fcitx.fcitx5.android.core.TextFormatFlag
+import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -114,13 +121,57 @@ class PreeditLayoutTest {
         assertEquals(0, plain.actualContentWidth)
     }
 
-    private fun createUi(toolbarRadius: Float = 32f, preeditRadius: Float = 20f) = PreeditUi(
+    @Test
+    fun confirmedPreeditUsesSubtleThemeTintWithoutChangingLayout() = onMain {
+        for (theme in listOf(ThemePreset.MaterialLight, ThemePreset.MaterialDark)) {
+            val ui = createUi(theme = theme)
+            val text = "你好shijiew"
+            update(ui, text)
+            layout(ui, 600)
+            val height = ui.root.height
+            val width = ui.actualContentWidth
+            val preedit = FormattedText(
+                arrayOf("你好", "shijie", "w"),
+                intArrayOf(TextFormatFlag.PreeditConfirmed.flag, TextFormatFlag.Underline.flag, TextFormatFlag.PreeditRemainder.flag),
+                text.length,
+            )
+            ui.update(FcitxEvent.InputPanelEvent.Data(preedit = preedit))
+            layout(ui, 600)
+            val view = textViews(ui).first()
+            val styled = view.text as Spanned
+            assertEquals(text, styled.toString())
+            assertEquals(height, ui.root.height)
+            assertEquals(width, ui.actualContentWidth)
+            val background = styled.getSpans(0, styled.length, BackgroundColorSpan::class.java).single()
+            assertEquals(0, styled.getSpanStart(background))
+            assertEquals(2, styled.getSpanEnd(background))
+            assertEquals(ColorUtils.setAlphaComponent(theme.accentKeyBackgroundColor, 30), background.backgroundColor)
+            val underline = styled.getSpans(0, styled.length, UnderlineSpan::class.java).single()
+            assertEquals(2, styled.getSpanStart(underline))
+            assertEquals(8, styled.getSpanEnd(underline))
+            val colors = styled.getSpans(0, styled.length, ForegroundColorSpan::class.java)
+            assertEquals(2, colors.size)
+            val confirmed = colors.single { styled.getSpanStart(it) == 0 }
+            assertEquals(2, styled.getSpanEnd(confirmed))
+            assertTrue(ColorUtils.calculateContrast(confirmed.foregroundColor,
+                ColorUtils.compositeColors(background.backgroundColor, theme.backgroundColor)) >= 4.5)
+            val remainder = colors.single { styled.getSpanStart(it) == 8 }
+            assertEquals(9, styled.getSpanEnd(remainder))
+            assertEquals(ColorUtils.setAlphaComponent(theme.keyTextColor, 178), remainder.foregroundColor)
+            // Removing the confirmed region must also remove its decoration.
+            update(ui, "nihao")
+            val reset = textViews(ui).first().text
+            assertTrue(reset !is Spanned || reset.getSpans(0, reset.length, BackgroundColorSpan::class.java).isEmpty())
+        }
+    }
+
+    private fun createUi(toolbarRadius: Float = 32f, preeditRadius: Float = 20f, theme: Theme = ThemePreset.MaterialLight) = PreeditUi(
         instrumentation.targetContext,
-        ThemePreset.MaterialLight,
+        theme,
         setupTextView = { setPadding(12, 0, 12, 0) },
         cardTopRadiusProvider = { toolbarRadius },
         preeditRadiusProvider = { preeditRadius }
-    ).apply { configureDecoration(Color.WHITE) }
+    ).apply { configureDecoration(theme.backgroundColor) }
 
     private fun update(ui: PreeditUi, text: String, auxUp: String = "", auxDown: String = "", cursor: Int = -1) {
         fun formatted(value: String, position: Int = -1) = FormattedText(arrayOf(value), intArrayOf(0), position)

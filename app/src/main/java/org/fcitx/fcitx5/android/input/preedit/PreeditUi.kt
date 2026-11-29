@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android.input.preedit
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.SystemClock
@@ -18,6 +19,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.annotation.ColorInt
+import androidx.core.graphics.ColorUtils
 import androidx.core.text.buildSpannedString
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.data.theme.Theme
@@ -245,7 +247,10 @@ open class PreeditUi(
             return (wrapper.left + wrapper.decoratedWidth).coerceAtMost(root.width)
         }
 
+    private var decorationColor = theme.backgroundColor
+
     fun configureDecoration(@ColorInt color: Int) {
+        decorationColor = color
         wrapper.configureDecoration(color)
     }
 
@@ -258,15 +263,25 @@ open class PreeditUi(
         pendingHintId = inputPanel.statusHintId.takeIf { inputPanel.auxUp.isNotEmpty() } ?: 0
         refreshConfiguredFontIfNeeded()
         val activeBkg = theme.genericActiveBackgroundColor
+        val textColor = upView.currentTextColor
+        val remainderColor = ColorUtils.setAlphaComponent(textColor, Color.alpha(textColor) * 7 / 10)
+        val accent = theme.accentKeyBackgroundColor
+        val confirmedBackground = ColorUtils.setAlphaComponent(accent, Color.alpha(accent) * 12 / 100)
+        // Tint the readable text color rather than using a potentially low-contrast accent directly.
+        val tintedText = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(textColor, accent, 0.25f), Color.alpha(textColor))
+        val confirmedText = if (Color.alpha(decorationColor) == 255 &&
+            ColorUtils.calculateContrast(tintedText, ColorUtils.compositeColors(confirmedBackground, decorationColor)) >= 4.5
+        ) tintedText else textColor
+        val preedit = inputPanel.preedit.toSpannedString(activeBkg, remainderColor, confirmedBackground, confirmedText)
         val upString: SpannedString
         val upCursor: Int
         if (inputPanel.auxUp.isEmpty()) {
-            upString = inputPanel.preedit.toSpannedString(activeBkg)
+            upString = preedit
             upCursor = inputPanel.preedit.cursor
         } else {
             upString = buildSpannedString {
                 append(inputPanel.auxUp.toSpannedString(activeBkg))
-                append(inputPanel.preedit.toSpannedString(activeBkg))
+                append(preedit)
             }
             upCursor = inputPanel.preedit.cursor.let {
                 if (it < 0) it
@@ -285,10 +300,9 @@ open class PreeditUi(
         val upStringWithCursor = if (upCursor < 0 || upCursor == upString.length) {
             upString
         } else buildSpannedString {
-            if (upCursor > 0) append(upString, 0, upCursor)
-            append('|')
+            append(upString)
+            insert(upCursor, "|")
             setSpan(cursorSpan, upCursor, upCursor + 1, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
-            append(upString, upCursor, upString.length)
         }
         updateTextView(upView, upStringWithCursor, hasUp)
         updateTextView(downView, downString, hasDown)

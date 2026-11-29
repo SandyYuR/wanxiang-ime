@@ -129,7 +129,8 @@ bool Snapshot::canReusePresentation(const Snapshot& previous) const {
         generation == previous.generation && optionsRevision == previous.optionsRevision &&
         tabsRevision == previous.tabsRevision &&
         ascii == previous.ascii && page == previous.page && lastPage == previous.lastPage &&
-        cursor == previous.cursor && highlighted == previous.highlighted &&
+        cursor == previous.cursor && selStart == previous.selStart && selEnd == previous.selEnd &&
+        highlighted == previous.highlighted &&
         preedit == previous.preedit && schema == previous.schema && schemaName == previous.schemaName &&
         preview == previous.preview && candidates == previous.candidates && comments == previous.comments &&
         tabs == previous.tabs && labels == previous.labels;
@@ -509,6 +510,8 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
       if (api_->get_context(session_, &context)) {
         ScopeExit cleanup([&] { api_->free_context(&context); });
         s.preedit = safe(context.composition.preedit); s.cursor = context.composition.cursor_pos;
+        s.selStart = context.composition.sel_start;
+        s.selEnd = context.composition.sel_end;
         s.highlighted = context.menu.highlighted_candidate_index;
         s.preview = safe(context.commit_text_preview);
         s.page = context.menu.page_no; s.lastPage = context.menu.is_last_page;

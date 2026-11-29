@@ -20,6 +20,7 @@ struct Snapshot {
     bool handled = true, ascii = false, lastPage = true;
     Gate gate = NoSession;
     int cursor = 0, page = 0, highlighted = -1;
+    int selStart = 0, selEnd = 0; // UTF-8 offsets into preedit.
     std::string commit, preedit, schema, schemaName, preview;
     std::vector<std::string> candidates, comments, tabs, labels;
     bool canReusePresentation(const Snapshot& previous) const;

@@ -55,6 +55,7 @@ struct Fake {
     int logLevel = -1;
     int statusReads = 0, freedStatus = 0, statusFailures = 0;
     int contextNotifications = 0, tabsNotifications = 0, statusNotifications = 0;
+    int selStart = 0, selEnd = 0;
     size_t selectedStart = 0, selectedSpan = 0, selectedGlobal = 999, deletedGlobal = 999, caret = 999, tabSpan = 3;
     int freedIterator = 0, cleared = 0;
     bool rejectCodeChoice = false;
@@ -139,6 +140,7 @@ RimeApi api() {
         notifyOptionIfRequested(f.contextNotifications);
         static RimeCandidate candidates[] = {{const_cast<char*>("你😀"), const_cast<char*>("注释"), nullptr}};
         c->composition.preedit = f.preedit.data(); c->composition.cursor_pos = static_cast<int>(f.preedit.size());
+        c->composition.sel_start = f.selStart; c->composition.sel_end = f.selEnd;
         c->menu.candidates = candidates; c->menu.num_candidates = f.preedit.empty() ? 0 : 1; c->menu.page_size = 3;
         c->menu.page_no = 1; c->menu.select_keys = const_cast<char*>("abc"); return true;
     };
@@ -636,6 +638,8 @@ void testPresentationReuse() {
     changed = current; ++changed.page; reject(changed);
     changed = current; changed.lastPage = !changed.lastPage; reject(changed);
     changed = current; ++changed.cursor; reject(changed);
+    changed = current; ++changed.selStart; reject(changed);
+    changed = current; ++changed.selEnd; reject(changed);
     changed = current; ++changed.highlighted; reject(changed);
     changed = current; changed.preedit += "x"; reject(changed);
     changed = current; changed.schema += "x"; reject(changed);
@@ -677,8 +681,10 @@ void testStatusCache() {
         CHECK(initial.schema == "test" && initial.schemaName == "Test" && !initial.ascii);
         CHECK(f.statusReads == 1 && f.freedStatus == 1);
         f.tabSpan = 4;
+        f.selStart = 0; f.selEnd = 2;
         auto dynamic = engine.key(1, 'n', 0, false);
         CHECK(dynamic.revision > initial.revision && dynamic.preedit == "ni");
+        CHECK(dynamic.selStart == 0 && dynamic.selEnd == 2);
 #ifdef RIME_EVO_CODE_CHOICES
         CHECK(dynamic.tabs[0] == "ni");
 #endif
