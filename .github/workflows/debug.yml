@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: amzxyz/librime-evo-lua
-          ref: 14a11aeb0a0d51c72208aab3fcad181a7c5b211d
+          ref: 2086998b227959d3c9121fbecba5057f69022828
           path: .ci/evo/plugins/lua
           submodules: recursive
           persist-credentials: false

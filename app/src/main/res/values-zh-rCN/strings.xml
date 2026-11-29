@@ -276,6 +276,14 @@
     <string name="keep_keyboard_letters_uppercase">键盘字母保持大写</string>
     <string name="choose_input_method">选择输入法</string>
     <string name="rime_schema_menu">Rime 方案选单</string>
+    <string name="rime_runtime_settings">方案设置</string>
+    <string name="rime_runtime_settings_switching">正在应用方案设置…</string>
+    <string name="rime_runtime_settings_saved">方案设置已生效</string>
+    <string name="rime_runtime_settings_failed">方案设置修改失败</string>
+    <string name="rime_settings_expanded">已展开</string>
+    <string name="rime_settings_collapsed">已收起</string>
+    <string name="rime_setting_fixed_value">%1$s · 固定</string>
+    <string name="rime_settings_selected_count">已启用 %1$d 项</string>
     <string name="edit_clipboard">编辑剪贴板</string>
     <string name="clipboard_edit_text_hint">剪贴板内容</string>
     <string name="clipboard_edit_entry_missing">这条剪贴板记录已不存在</string>

@@ -37,6 +37,11 @@ if(ANDROID)
         set(engine_dependencies spdlog leveldb marisa yaml-cpp)
         file(STRINGS "${PREBUILT}/librime/${ANDROID_ABI}/include/rime_api.h" code_choice_api
             REGEX "^#define RIME_EVO_CODE_CHOICES 1$")
+        file(STRINGS "${PREBUILT}/librime/${ANDROID_ABI}/include/rime_api.h" settings_api
+            REGEX "^#define RIME_EVO_SETTINGS 1$")
+        if(NOT settings_api)
+            message(FATAL_ERROR "EVO SDK does not provide the required runtime-settings API")
+        endif()
         if(NOT code_choice_api)
             message(FATAL_ERROR "EVO SDK does not provide the required code-choice API")
         endif()

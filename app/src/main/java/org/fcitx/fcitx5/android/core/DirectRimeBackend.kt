@@ -847,18 +847,21 @@ class DirectRimeBackend(context: Context) : InputEngine {
                 RawConfig(arrayOf(RawConfig("Snapshot", snapshot)))
             }
         }
-        if (path.startsWith("type-groups/")) {
+        if (path.startsWith("runtime-settings/")) {
             return onOwner {
-                val schema = path.removePrefix("type-groups/")
-                if (!started || directBootMode) return@onOwner RawConfig()
-                val groups = listOf("input_types", "aux_types").mapNotNull { group ->
-                    val runtime = Native.typeGroupState(schema, group).toList()
-                    if (runtime.size < 3 || runtime.size % 2 == 0) return@mapNotNull null
+                val schema = path.removePrefix("runtime-settings/")
+                if (!started || directBootMode || maintenance) return@onOwner RawConfig()
+                val groups = Native.runtimeSettings(schema).mapNotNull { group ->
+                    val runtime = Native.runtimeSetting(schema, group).toList()
+                    if (runtime.size < 6 || (runtime.size - 3) % 3 != 0) return@mapNotNull null
                     RawConfig(group, arrayOf(
                         RawConfig("Path", config.user.canonicalPath),
-                        RawConfig("Selected", runtime.first()),
-                        RawConfig("Types", runtime.drop(1).chunked(2)
-                            .map { RawConfig(it[0], it[1]) }.toTypedArray())
+                        RawConfig("Label", runtime[0]),
+                        RawConfig("Mode", runtime[1]),
+                        RawConfig("Fixed", runtime[2]),
+                        RawConfig("Values", runtime.drop(3).chunked(3).map {
+                            RawConfig(it[0], arrayOf(RawConfig("Label", it[1]), RawConfig("Selected", it[2])))
+                        }.toTypedArray())
                     ))
                 }
                 RawConfig(groups.toTypedArray())
@@ -880,13 +883,13 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override suspend fun setAddonSubConfig(addon: String, path: String, config: RawConfig) {
         when(path) {
             "engine-variant-switch" -> switchEngineVariant()
-            "type-option" -> onOwner {
+            "runtime-setting" -> onOwner {
                 require(!directBootMode && started && !maintenance) { "输入引擎不可用" }
                 require(this.config.user.canonicalPath == config.findByName("Path")!!.value) { "输入方案工作目录已改变" }
                 val schema = config.findByName("Schema")!!.value
                 val group = config.findByName("Group")!!.value
-                val option = config.findByName("Option")!!.value
-                require(Native.selectTypeOption(schema, group, option)) { "该类型未部署或引擎拒绝切换" }
+                val values = requireNotNull(config.findByName("Values")).subItems.orEmpty().map { it.value }
+                require(Native.selectRuntimeSetting(schema, group, values.toTypedArray())) { "引擎拒绝设置变更" }
                 refreshPresentation()
             }
             "wanxiang-settings-repair" -> withContext(NonCancellable) { maintain {

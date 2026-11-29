@@ -288,6 +288,14 @@
     <string name="keep_keyboard_letters_uppercase">Keep keyboard letters uppercase</string>
     <string name="choose_input_method">Choose input method</string>
     <string name="rime_schema_menu">Rime schemas</string>
+    <string name="rime_runtime_settings">Scheme settings</string>
+    <string name="rime_runtime_settings_switching">Applying scheme settings…</string>
+    <string name="rime_runtime_settings_saved">Scheme settings applied</string>
+    <string name="rime_runtime_settings_failed">Failed to apply scheme settings</string>
+    <string name="rime_settings_expanded">Expanded</string>
+    <string name="rime_settings_collapsed">Collapsed</string>
+    <string name="rime_setting_fixed_value">%1$s · Fixed</string>
+    <string name="rime_settings_selected_count">%1$d selected</string>
     <string name="edit_clipboard">Edit clipboard</string>
     <string name="clipboard_edit_text_hint">Clipboard content</string>
     <string name="clipboard_edit_entry_missing">This clipboard item no longer exists</string>

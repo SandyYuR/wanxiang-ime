@@ -57,9 +57,9 @@ public:
     std::vector<std::string> schemas();
     std::vector<std::string> schemaEntries();
     std::vector<std::string> options();
-    // Runtime-only schema input type selection, independent of deployment configuration.
-    std::vector<std::string> typeGroupState(const std::string& schema, const std::string& group);
-    bool selectTypeOption(const std::string& schema, const std::string& group, const std::string& option);
+    std::vector<std::string> runtimeSettings(const std::string& schema);
+    std::vector<std::string> runtimeSetting(const std::string& schema, const std::string& group);
+    bool selectRuntimeSetting(const std::string& schema, const std::string& group, const std::vector<std::string>& values);
     std::vector<std::string> prewarmAssets();
     void releasePrewarm();
     // Whether the loaded API exposes native candidate editing.

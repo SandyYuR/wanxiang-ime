@@ -243,34 +243,57 @@ RimeApi api() {
     a.free_string_list = [](RimeStringList*) { ++f.freedWarm; };
     a.release_prewarm = [] { ++f.releasedWarm; };
 #endif
-#ifdef RIME_EVO_TYPE_GROUPS
-    a.get_type_option = [](RimeSessionId, const char* schema, const char* group, char* option, size_t size) -> Bool {
-        if (std::strcmp(schema, "test") || std::strcmp(group, "input_types")) return false;
-        const auto selected = f.schemaValues.find("type_choice");
-        const auto& choice = selected == f.schemaValues.end() ? f.inputOptions.front().first : selected->second;
-        if (choice.size() >= size) return false;
-        std::snprintf(option, size, "%s", choice.c_str()); return true;
-    };
-    a.select_type_option = [](RimeSessionId, const char* schema, const char* group, const char* option) -> Bool {
-        if (std::strcmp(schema, "test") || std::strcmp(group, "input_types")) return false;
-        if (std::none_of(f.inputOptions.begin(), f.inputOptions.end(),
-                         [&](const auto& item) { return item.first == option; })) return false;
-        f.schemaValues["type_choice"] = option;
+#ifdef RIME_EVO_SETTINGS
+    a.get_settings = [](const char* schema, RimeStringList* groups) -> Bool {
+        if (std::strcmp(schema, "test")) return false;
+        static char* names[] = {const_cast<char*>("input_types"), const_cast<char*>("fuzzy")};
+        *groups = {2, names};
         return true;
     };
-#endif
-#ifdef RIME_EVO_TYPE_OPTIONS
-    a.get_type_options = [](RimeSessionId, const char* schema, const char* group, RimeTypeOption** items, size_t* count) -> Bool {
-        if (std::strcmp(schema, "test") || std::strcmp(group, "input_types") || f.inputOptions.empty()) return false;
-        static std::vector<RimeTypeOption> values;
+    a.free_string_list = [](RimeStringList*) { ++f.freedWarm; };
+    a.get_setting_info = [](const char*, const char* group, char* label, size_t size, Bool* fixed) -> Bool {
+        if (std::strcmp(group, "input_types") && std::strcmp(group, "fuzzy")) return false;
+        if (std::strlen(group) >= size) return false;
+        std::snprintf(label, size, "%s", group);
+        *fixed = False;
+        return true;
+    };
+    a.get_setting = [](RimeSessionId, const char* schema, const char* group, RimeSettingMode* mode,
+                       RimeSettingValue** items, size_t* count) -> Bool {
+        if (std::strcmp(schema, "test")) return false;
+        static std::vector<RimeSettingValue> values;
         values.clear();
-        const auto selected = f.schemaValues.find("type_choice");
-        const auto& choice = selected == f.schemaValues.end() ? f.inputOptions.front().first : selected->second;
-        for (auto& item : f.inputOptions)
-            values.push_back({item.first.data(), item.first.data(), item.first == choice});
+        if (!std::strcmp(group, "input_types")) {
+            if (f.inputOptions.empty()) return false;
+            *mode = kRimeSettingSingle;
+            const auto selected = f.schemaValues.find("type_choice");
+            const auto& choice = selected == f.schemaValues.end() ? f.inputOptions.front().first : selected->second;
+            for (auto& item : f.inputOptions)
+                values.push_back({item.first.data(), item.first.data(), item.first == choice});
+        } else if (!std::strcmp(group, "fuzzy")) {
+            *mode = kRimeSettingMultiple;
+            for (const char* id : {"zh", "ch"})
+                values.push_back({const_cast<char*>(id), const_cast<char*>(id), f.schemaValues.count(id) != 0});
+        } else return false;
         *items = values.data(); *count = values.size(); return true;
     };
-    a.free_type_options = [](RimeTypeOption*, size_t) {};
+    a.free_setting_values = [](RimeSettingValue*, size_t) {};
+    a.select_setting = [](RimeSessionId, const char* schema, const char* group,
+                          const char* const* values, size_t count) -> Bool {
+        if (std::strcmp(schema, "test")) return false;
+        if (!std::strcmp(group, "input_types")) {
+            if (count != 1 || std::none_of(f.inputOptions.begin(), f.inputOptions.end(),
+                [&](const auto& item) { return item.first == values[0]; })) return false;
+            f.schemaValues["type_choice"] = values[0];
+            return true;
+        }
+        if (std::strcmp(group, "fuzzy")) return false;
+        for (size_t i = 0; i < count; ++i)
+            if (std::strcmp(values[i], "zh") && std::strcmp(values[i], "ch")) return false;
+        f.schemaValues.erase("zh"); f.schemaValues.erase("ch");
+        for (size_t i = 0; i < count; ++i) f.schemaValues[values[i]] = "1";
+        return true;
+    };
 #endif
 #ifdef RIME_EVO_CODE_CHOICES
     a.get_code_choices = [](RimeSessionId, RimeCodeChoice** choices, size_t* count) -> Bool {
@@ -936,16 +959,23 @@ void testNativePrewarm() {
     CHECK(engine.prewarmAssets().empty());
     engine.stop();
 }
-void testRuntimeTypeGroups() {
-#ifdef RIME_EVO_TYPE_OPTIONS
+void testRuntimeSettings() {
+#ifdef RIME_EVO_SETTINGS
     f = {};
     f.inputOptions = {{"zrm", ""}, {"pinyin", ""}};
     auto a = api(); Engine engine(&a); engine.start("shared", "user");
-    CHECK((engine.typeGroupState("test", "input_types") ==
-           std::vector<std::string>{"zrm", "zrm", "zrm", "pinyin", "pinyin"}));
-    CHECK(engine.selectTypeOption("test", "input_types", "pinyin"));
-    CHECK(engine.typeGroupState("test", "input_types").front() == "pinyin");
-    CHECK(!engine.selectTypeOption("test", "input_types", "missing"));
+    CHECK((engine.runtimeSettings("test") == std::vector<std::string>{"input_types", "fuzzy"}));
+    CHECK((engine.runtimeSetting("test", "input_types") ==
+           std::vector<std::string>{"input_types", "1", "0", "zrm", "zrm", "1", "pinyin", "pinyin", "0"}));
+    CHECK(engine.selectRuntimeSetting("test", "input_types", {"pinyin"}));
+    CHECK(engine.runtimeSetting("test", "input_types").back() == "1");
+    CHECK(!engine.selectRuntimeSetting("test", "input_types", {"missing"}));
+    CHECK(engine.selectRuntimeSetting("test", "fuzzy", {"zh", "ch"}));
+    CHECK(engine.runtimeSetting("test", "fuzzy")[5] == "1");
+    CHECK(engine.runtimeSetting("test", "fuzzy").back() == "1");
+    CHECK(engine.selectRuntimeSetting("test", "fuzzy", {}));
+    CHECK(engine.runtimeSetting("test", "fuzzy")[5] == "0");
+    CHECK(engine.runtimeSetting("test", "fuzzy").back() == "0");
     CHECK(f.created == 0);
     CHECK(f.userConfigOpens == 0);
     engine.stop();
@@ -984,7 +1014,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc != 1) { std::cerr << "usage: engine-test [--statistics]\n"; return 2; }
-        testInputContract(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequence(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testNativeSchemaSwitchSelection(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSessionReuseAndEditorIsolation(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testNativePrewarm(); testRuntimeTypeGroups(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
+        testInputContract(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequence(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testNativeSchemaSwitchSelection(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSessionReuseAndEditorIsolation(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testNativePrewarm(); testRuntimeSettings(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

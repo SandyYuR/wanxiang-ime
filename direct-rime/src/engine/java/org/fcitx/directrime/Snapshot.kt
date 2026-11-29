@@ -121,8 +121,9 @@ internal object Native {
     external fun schemas(): Array<String>
     external fun schemaEntries(): Array<String>
     external fun options(): Array<String>
-    external fun typeGroupState(schema: String, group: String): Array<String>
-    external fun selectTypeOption(schema: String, group: String, option: String): Boolean
+    external fun runtimeSettings(schema: String): Array<String>
+    external fun runtimeSetting(schema: String, group: String): Array<String>
+    external fun selectRuntimeSetting(schema: String, group: String, values: Array<String>): Boolean
     /** Actual read-only resource paths from the core, before any input session. */
     external fun prewarmAssets(): Array<String>
     external fun releasePrewarm()

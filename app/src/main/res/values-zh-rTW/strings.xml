@@ -269,6 +269,14 @@
     <string name="keep_keyboard_letters_uppercase">鍵盤字母保持大寫</string>
     <string name="choose_input_method">選擇輸入法</string>
     <string name="rime_schema_menu">Rime 方案選單</string>
+    <string name="rime_runtime_settings">方案設定</string>
+    <string name="rime_runtime_settings_switching">正在套用方案設定…</string>
+    <string name="rime_runtime_settings_saved">方案設定已生效</string>
+    <string name="rime_runtime_settings_failed">方案設定修改失敗</string>
+    <string name="rime_settings_expanded">已展開</string>
+    <string name="rime_settings_collapsed">已收合</string>
+    <string name="rime_setting_fixed_value">%1$s · 固定</string>
+    <string name="rime_settings_selected_count">已啟用 %1$d 項</string>
     <string name="edit_clipboard">編輯剪貼簿</string>
     <string name="clipboard_edit_text_hint">剪貼簿內容</string>
     <string name="config_addon_not_loaded">尚無可用設定，此附加元件可能在 Fcitx 啟動時處於停用狀態。</string>

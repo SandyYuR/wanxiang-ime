@@ -332,13 +332,29 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(schemaSwitchSelectionAvailable)
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(schemaSelection)(JNIEnv* env, jobject) {
     try { return string(env, instance().schemaSelection()); } catch (const std::exception& e) { error(env, e); return nullptr; }
 }
-extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(typeGroupState)(JNIEnv* env, jobject, jstring schema, jstring group) {
-    try { return strings(env, instance().typeGroupState(string(env, schema), string(env, group))); }
+extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(runtimeSettings)(JNIEnv* env, jobject, jstring schema) {
+    try { return strings(env, instance().runtimeSettings(string(env, schema))); }
     catch (const std::exception& e) { error(env, e); return nullptr; }
 }
-extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(selectTypeOption)(JNIEnv* env, jobject, jstring schema, jstring group, jstring option) {
-    try { return instance().selectTypeOption(string(env, schema), string(env, group), string(env, option)); }
-    catch (const std::exception& e) { error(env, e); return false; }
+extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(runtimeSetting)(JNIEnv* env, jobject, jstring schema, jstring group) {
+    try { return strings(env, instance().runtimeSetting(string(env, schema), string(env, group))); }
+    catch (const std::exception& e) { error(env, e); return nullptr; }
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(selectRuntimeSetting)(JNIEnv* env, jobject, jstring schema, jstring group, jobjectArray selection) {
+    try {
+        std::vector<std::string> values;
+        const auto count = env->GetArrayLength(selection);
+        if (env->ExceptionCheck()) return false;
+        for (jsize i = 0; i < count; ++i) {
+            LocalRef<jstring> item(env, static_cast<jstring>(env->GetObjectArrayElement(selection, i)));
+            if (!item) {
+                if (env->ExceptionCheck()) return false;
+                throw std::invalid_argument("setting value must not be null");
+            }
+            values.push_back(string(env, item.get()));
+        }
+        return instance().selectRuntimeSetting(string(env, schema), string(env, group), values);
+    } catch (const std::exception& e) { error(env, e); return false; }
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(currentSchema)(JNIEnv* env, jobject) {
     try { return string(env, instance().currentSchema()); } catch (const std::exception& e) { error(env, e); return nullptr; }

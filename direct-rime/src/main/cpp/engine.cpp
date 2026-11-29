@@ -159,7 +159,8 @@ void Engine::owner() const {
 }
 void Engine::notification(void* context, RimeSessionId, const char* type, const char* value) {
     // librime can call this from its maintenance thread. Do not touch JNI/session state.
-    if (std::strcmp(type, "schema") == 0 || std::strcmp(type, "option") == 0)
+    if (std::strcmp(type, "schema") == 0 || std::strcmp(type, "option") == 0 ||
+        std::strcmp(type, "setting") == 0)
         ++static_cast<Engine*>(context)->optionsRevision_;
     if (std::strcmp(type, "deploy") == 0) {
         auto* engine = static_cast<Engine*>(context);
@@ -701,29 +702,49 @@ std::vector<std::string> Engine::options() {
     }
     return result;
 }
-// The core returns display-ready options and the effective selection together.
-std::vector<std::string> Engine::typeGroupState(const std::string& schema, const std::string& group) {
+std::vector<std::string> Engine::runtimeSettings(const std::string& schema) {
     owner();
-#ifdef RIME_EVO_TYPE_OPTIONS
+    std::vector<std::string> result;
+#ifdef RIME_EVO_SETTINGS
     if (!started_ || api_->is_maintenance_mode() || deployFailed_.load() ||
-        !RIME_API_AVAILABLE(api_, get_type_options) || !RIME_API_AVAILABLE(api_, free_type_options) ||
-        !RIME_API_AVAILABLE(api_, select_type_option))
+        !RIME_API_AVAILABLE(api_, get_settings) || !RIME_API_AVAILABLE(api_, free_string_list) ||
+        !RIME_API_AVAILABLE(api_, get_setting) || !RIME_API_AVAILABLE(api_, free_setting_values) ||
+        !RIME_API_AVAILABLE(api_, get_setting_info) || !RIME_API_AVAILABLE(api_, select_setting))
+        return result;
+    const auto deployed = schemas();
+    if (std::find(deployed.begin(), deployed.end(), schema) == deployed.end()) return result;
+    RimeStringList groups{};
+    if (!api_->get_settings(schema.c_str(), &groups)) return result;
+    ScopeExit cleanup([&] { api_->free_string_list(&groups); });
+    for (size_t i = 0; i < groups.size; ++i) result.emplace_back(safe(groups.list[i]));
+#else
+    (void)schema;
+#endif
+    return result;
+}
+
+std::vector<std::string> Engine::runtimeSetting(const std::string& schema, const std::string& group) {
+    owner();
+#ifdef RIME_EVO_SETTINGS
+    if (!started_ || api_->is_maintenance_mode() || deployFailed_.load() ||
+        !RIME_API_AVAILABLE(api_, get_setting) || !RIME_API_AVAILABLE(api_, free_setting_values) ||
+        !RIME_API_AVAILABLE(api_, get_setting_info) || !RIME_API_AVAILABLE(api_, select_setting))
         return {};
     const auto deployed = schemas();
     if (std::find(deployed.begin(), deployed.end(), schema) == deployed.end()) return {};
-    RimeTypeOption* options = nullptr;
+    char label[4096]{};
+    Bool fixed = False;
+    if (!api_->get_setting_info(schema.c_str(), group.c_str(), label, sizeof(label), &fixed)) return {};
+    RimeSettingMode mode{};
+    RimeSettingValue* values = nullptr;
     size_t count = 0;
-    if (!api_->get_type_options(session_, schema.c_str(), group.c_str(), &options, &count))
-        return {};
-    ScopeExit cleanup([&] { api_->free_type_options(options, count); });
-    if (count == 0) return {};
-    std::vector<std::string> result(1);
-    result.reserve(1 + 2 * count);
+    if (!api_->get_setting(session_, schema.c_str(), group.c_str(), &mode, &values, &count)) return {};
+    ScopeExit cleanup([&] { api_->free_setting_values(values, count); });
+    if (!count || mode < kRimeSettingBoolean || mode > kRimeSettingMultiple) return {};
+    std::vector<std::string> result{label, std::to_string(static_cast<int>(mode)), fixed ? "1" : "0"};
     for (size_t i = 0; i < count; ++i) {
-        const auto& item = options[i];
-        if (item.selected) result.front() = item.option;
-        result.emplace_back(item.option);
-        result.emplace_back(item.label);
+        const auto& item = values[i];
+        result.insert(result.end(), {safe(item.value), safe(item.label), item.selected ? "1" : "0"});
     }
     return result;
 #else
@@ -733,22 +754,25 @@ std::vector<std::string> Engine::typeGroupState(const std::string& schema, const
 #endif
 }
 
-bool Engine::selectTypeOption(const std::string& schema, const std::string& group, const std::string& option) {
+bool Engine::selectRuntimeSetting(const std::string& schema, const std::string& group,
+                                  const std::vector<std::string>& values) {
     owner();
-#ifdef RIME_EVO_TYPE_GROUPS
+#ifdef RIME_EVO_SETTINGS
     if (!started_ || api_->is_maintenance_mode() || deployFailed_.load() ||
-        (group != "input_types" && group != "aux_types") ||
-        !RIME_API_AVAILABLE(api_, select_type_option)) return false;
+        !RIME_API_AVAILABLE(api_, select_setting)) return false;
     const auto deployed = schemas();
     if (std::find(deployed.begin(), deployed.end(), schema) == deployed.end()) return false;
-    if (!api_->select_type_option(session_, schema.c_str(), group.c_str(), option.c_str())) return false;
+    std::vector<const char*> selected;
+    selected.reserve(values.size());
+    for (const auto& value : values) selected.push_back(value.c_str());
+    if (!api_->select_setting(session_, schema.c_str(), group.c_str(), selected.data(), selected.size())) return false;
     invalidateStatusCache();
     ++optionsRevision_;
     return true;
 #else
     (void)schema;
     (void)group;
-    (void)option;
+    (void)values;
     return false;
 #endif
 }

@@ -12,7 +12,6 @@ import android.widget.FrameLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -21,7 +20,6 @@ import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.RawConfig
 import org.fcitx.fcitx5.android.ui.common.BaseDynamicListUi
-import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.withSettingsPage
 import org.fcitx.fcitx5.android.utils.lazyRoute
@@ -29,27 +27,14 @@ import org.fcitx.fcitx5.android.utils.toast
 import timber.log.Timber
 
 class GenericMultiSelectFragment : Fragment() {
-    private data class InputType(val option: String, val label: String)
-    private data class InputTypes(
-        val group: String, val types: List<InputType>, val selected: String?, val path: String,
-    ) {
-        fun summary(): String? = types.firstOrNull { it.option == selected }?.label
-    }
-
-    private data class MultiItem(
-        val selected: Boolean,
-        val id: String,
-        val label: String,
-        val inputTypes: List<InputTypes> = emptyList(),
-        val current: Boolean = false,
-    )
-
     private val args by lazyRoute<SettingsRoute.MultiSelect>()
     private val viewModel: MainViewModel by activityViewModels()
 
     private var containerView: FrameLayout? = null
     private var ui: BaseDynamicListUi<MultiItem>? = null
+    private var schemes: SchemeSettingsList? = null
     private var dirty = false
+    private var selectionRevision = 0L
     private var isLoading = true
 
     private val isSchemaSelector: Boolean
@@ -63,7 +48,7 @@ class GenericMultiSelectFragment : Fragment() {
     ): View {
         val root = FrameLayout(requireContext())
         containerView = root
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             val loaded = viewModel.fcitx.runOnReady {
                 val raw = getAddonSubConfig(args.addon, args.path)
                 val cfg = raw.findByName("cfg") ?: raw
@@ -79,6 +64,27 @@ class GenericMultiSelectFragment : Fragment() {
                     payload.length
                 )
                 if (isSchemaSelector) annotateSchemes(items, current) else items
+            }
+
+            if (isSchemaSelector) {
+                val schemeUi = SchemeSettingsList(
+                    requireContext(), loaded, args.min,
+                    savedInstanceState?.getStringArrayList("expanded_schemes")?.toSet(),
+                    savedInstanceState?.getStringArrayList("expanded_groups")?.toSet(),
+                    onSelectionChanged = { dirty = true; selectionRevision++ },
+                    onMinimumReached = {
+                        requireContext().toast(getString(R.string.generic_multiselect_min, args.min))
+                    },
+                    onSettingChanged = ::switchRuntimeSetting,
+                )
+                schemes = schemeUi
+                root.addView(schemeUi.root)
+                savedInstanceState?.getInt("scheme_scroll")?.let { y ->
+                    schemeUi.root.post { schemeUi.root.scrollTo(0, y) }
+                }
+                viewModel.disableToolbarEditButton()
+                isLoading = false
+                return@launch
             }
 
             var uiRef: BaseDynamicListUi<MultiItem>? = null
@@ -99,27 +105,12 @@ class GenericMultiSelectFragment : Fragment() {
                         if (idx >= 0) {
                             uiRef?.updateItem(idx, item.copy(selected = checked))
                             dirty = true
+                            selectionRevision++
                         }
-                    }
-                },
-                initActionButton = { item ->
-                    val types = item.inputTypes
-                    if (types.isEmpty()) {
-                        visibility = View.GONE
-                    } else {
-                        visibility = View.VISIBLE
-                        text = types.mapNotNull { it.summary() }.joinToString(" · ")
-                            .ifEmpty { getString(R.string.rime_input_types) }
-                        isEnabled = true
-                        contentDescription = types.joinToString(" · ") { groupLabel(it.group) }
-                        setOnClickListener { showTypeGroups(item) }
                     }
                 }
             ) {
                 override fun showEntry(x: MultiItem): String = x.label
-
-                override fun showSubEntry(x: MultiItem): CharSequence? =
-                    if (x.current) getString(R.string.rime_schema_current) else null
             }
             uiRef = listUi
             ui = listUi
@@ -133,19 +124,18 @@ class GenericMultiSelectFragment : Fragment() {
         return withSettingsPage(root)
     }
 
-    private fun groupLabel(group: String): String =
-        getString(if (group == "aux_types") R.string.rime_aux_types else R.string.rime_input_types)
-
-    private suspend fun org.fcitx.fcitx5.android.core.FcitxAPI.readInputTypes(schema: String): List<InputTypes> {
-        val raw = getAddonSubConfig(ADDON_RIME, "type-groups/$schema")
+    private suspend fun org.fcitx.fcitx5.android.core.FcitxAPI.readRuntimeSettings(schema: String): List<RuntimeSetting> {
+        val raw = getAddonSubConfig(ADDON_RIME, "runtime-settings/$schema")
         return raw.subItems.orEmpty().mapNotNull { group ->
-            val types = group.findByName("Types")?.subItems.orEmpty().map { InputType(it.name, it.value) }
-            if (types.isEmpty()) return@mapNotNull null
-            InputTypes(
-                group.name, types,
-                group.findByName("Selected")?.value?.takeIf(String::isNotBlank),
-                group.findByName("Path")?.value.orEmpty(),
-            )
+            val values = group.findByName("Values")?.subItems.orEmpty().map {
+                SettingValue(it.name, it.findByName("Label")?.value ?: it.name,
+                    it.findByName("Selected")?.value == "1")
+            }
+            val mode = group.findByName("Mode")?.value?.toIntOrNull() ?: return@mapNotNull null
+            if (values.isEmpty() || mode !in 0..2) return@mapNotNull null
+            RuntimeSetting(group.name, group.findByName("Label")?.value ?: group.name,
+                mode, group.findByName("Fixed")?.value == "1", values,
+                group.findByName("Path")?.value.orEmpty())
         }
     }
 
@@ -153,14 +143,14 @@ class GenericMultiSelectFragment : Fragment() {
         items: List<MultiItem>, current: String?,
     ): List<MultiItem> = items.map { item ->
         val types = try {
-            readInputTypes(item.id)
+            readRuntimeSettings(item.id)
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
             Timber.w(e, "Failed to read type groups for scheme %s", item.id)
             emptyList()
         }
-        item.copy(inputTypes = types, current = item.id == current)
+        item.copy(runtimeSettings = types, current = item.id == current)
     }
 
     private suspend fun org.fcitx.fcitx5.android.core.FcitxAPI.readCurrentSchema(): String? = try {
@@ -173,101 +163,89 @@ class GenericMultiSelectFragment : Fragment() {
         null
     }
 
-    private fun showTypeGroups(item: MultiItem) {
-        if (item.inputTypes.size == 1) {
-            showInputTypeDialog(item, item.inputTypes.first())
-            return
-        }
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(item.label)
-            .setItems(item.inputTypes.map { group ->
-                listOfNotNull(groupLabel(group.group), group.summary()).joinToString(" · ")
-            }.toTypedArray()) { _, which ->
-                showInputTypeDialog(item, item.inputTypes[which])
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun showInputTypeDialog(item: MultiItem, types: InputTypes) {
-        val labels = types.types.map { it.label }.toTypedArray()
-        val checked = types.types.indexOfFirst { it.option == types.selected }
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(groupLabel(types.group))
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                val option = types.types[which].option
-                dialog.dismiss()
-                if (option != types.selected) {
-                    switchInputType(item, types, option)
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun switchInputType(item: MultiItem, types: InputTypes, option: String) {
+    private fun switchRuntimeSetting(item: MultiItem, setting: RuntimeSetting, values: List<String>) {
+        val schemeUi = schemes ?: return
         val ctx = requireContext()
-        lifecycleScope.withLoadingDialog(ctx, R.string.rime_input_types_switching) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            var updated: RuntimeSetting? = null
             try {
-                val updated = viewModel.fcitx.runOnReady {
-                    setAddonSubConfig(ADDON_RIME, "type-option", RawConfig(arrayOf(
-                        RawConfig("Path", types.path),
+                updated = viewModel.fcitx.runOnReady {
+                    setAddonSubConfig(ADDON_RIME, "runtime-setting", RawConfig(arrayOf(
+                        RawConfig("Path", setting.path),
                         RawConfig("Schema", item.id),
-                        RawConfig("Group", types.group),
-                        RawConfig("Option", option),
+                        RawConfig("Group", setting.group),
+                        RawConfig("Values", values.mapIndexed { index, value ->
+                            RawConfig(index.toString(), value)
+                        }.toTypedArray()),
                     )))
-                    readInputTypes(item.id)
-                }
-                if (isAdded && updated.isNotEmpty()) {
-                    val list = ui
-                    val index = list?.entries?.indexOfFirst { it.id == item.id } ?: -1
-                    if (list != null && index >= 0) {
-                        list.updateItemSilently(index, list.entries[index].copy(inputTypes = updated))
-                    }
-                    ctx.toast(R.string.rime_input_types_switched)
+                    readRuntimeSettings(item.id).firstOrNull { it.group == setting.group }
+                        ?: error("Updated setting is unavailable")
                 }
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
-                Timber.w(e, "Failed to switch input type %s", option)
-                if (isAdded) ctx.toast(R.string.rime_input_types_failed)
+                Timber.w(e, "Failed to select runtime setting %s", setting.group)
+                if (isAdded) ctx.toast(R.string.rime_runtime_settings_failed)
+                // A write may have succeeded even if the subsequent read failed.
+                try {
+                    updated = viewModel.fcitx.runOnReady {
+                        readRuntimeSettings(item.id).firstOrNull { it.group == setting.group }
+                    }
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    Timber.w(e, "Failed to refresh runtime setting %s", setting.group)
+                }
+            } finally {
+                schemeUi.finishSetting(item.id, setting.group, updated)
             }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        schemes?.let {
+            outState.putStringArrayList("expanded_schemes", ArrayList(it.expandedSchemes))
+            outState.putStringArrayList("expanded_groups", ArrayList(it.expandedGroups))
+            outState.putInt("scheme_scroll", it.root.scrollY)
         }
     }
 
     override fun onStop() {
         super.onStop()
-        val listUi = ui ?: return
+        val entries = (schemes?.entries ?: ui?.entries)?.toList() ?: return
         if (!dirty) return
-        val selectedCount = listUi.entries.count { it.selected }
+        val selectedCount = entries.count { it.selected }
         if (selectedCount < args.min) {
             requireContext().toast(getString(R.string.generic_multiselect_min, args.min))
             return
         }
 
-        lifecycleScope.launch(NonCancellable + Dispatchers.IO) {
-            val payload = encodeItems(listUi.entries)
+        val payload = encodeItems(entries)
+        val revision = selectionRevision
+        lifecycleScope.launch(NonCancellable) {
             Timber.i(
                 "GenericMultiSelect save addon=%s path=%s option=%s rows=%d payloadLen=%d",
                 args.addon,
                 args.path,
                 args.option,
-                listUi.entries.size,
+                entries.size,
                 payload.length
             )
             val config = RawConfig(arrayOf(RawConfig(args.option, payload)))
             viewModel.fcitx.runOnReady {
                 setAddonSubConfig(args.addon, args.path, config)
             }
-            dirty = false
+            if (revision == selectionRevision) dirty = false
         }
     }
 
-    override fun onDestroy() {
+    override fun onDestroyView() {
         containerView = null
         ui = null
+        schemes = null
         isLoading = true
-        super.onDestroy()
+        super.onDestroyView()
     }
 
     private fun parseItems(text: String): List<MultiItem> {
