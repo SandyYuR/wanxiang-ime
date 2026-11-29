@@ -14,6 +14,16 @@ import androidx.activity.OnBackPressedCallback
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import org.fcitx.fcitx5.android.core.FcitxLifecycle
+import org.fcitx.fcitx5.android.data.BundledWanxiang
+import org.fcitx.fcitx5.android.ui.main.settings.im.RimeImportActivity
+import timber.log.Timber
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceGroup
@@ -42,6 +52,8 @@ class MainFragment : PaddingPreferenceFragment() {
 
     /** 常驻列表首项的搜索输入框。 */
     private lateinit var searchPreference: SettingsSearchPreference
+    private lateinit var bundledNotice: Preference
+    private var bundledIdentity: String? = null
 
     /**
      * 常规条目（含分类本身与其全部子项）。
@@ -70,6 +82,35 @@ class MainFragment : PaddingPreferenceFragment() {
     ) {
         super.onViewCreated(view, savedInstanceState)
         setupSearchBackHandling()
+        val preparing = view.findViewById<View>(R.id.settings_preparing_data)
+        val states = viewModel.fcitx.lifecycleState ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                states.collectLatest { state ->
+                    preparing?.visibility = if (state == FcitxLifecycle.State.STARTING) View.VISIBLE else View.GONE
+                    bundledIdentity = null
+                    refreshBundledNotice()
+                    if (state != FcitxLifecycle.State.READY) return@collectLatest
+                    try {
+                        val result = viewModel.fcitx.runOnReady {
+                            if (isReady) getAddonSubConfig("rime", "bundled-wanxiang-update") else null
+                        }
+                        bundledIdentity = result?.findByName("Identity")?.value?.takeIf { it.isNotBlank() }
+                        refreshBundledNotice()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.w(e, "Unable to compare bundled scheme resources")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun refreshBundledNotice() {
+        if (::bundledNotice.isInitialized) {
+            bundledNotice.isVisible = bundledIdentity != null && !searchPreference.hasQuery
+        }
     }
 
     /**
@@ -148,6 +189,27 @@ class MainFragment : PaddingPreferenceFragment() {
                 onQueryChanged = ::onSearchQueryChanged
             }
             addPreference(searchPreference)
+            bundledNotice = object : Preference(context) {
+                override fun onBindViewHolder(holder: PreferenceViewHolder) {
+                    super.onBindViewHolder(holder)
+                    requireNotNull(holder.findViewById(R.id.bundled_notice_update)).setOnClickListener {
+                        startActivity(Intent(requireContext(), RimeImportActivity::class.java)
+                            .putExtra(RimeImportActivity.EXTRA_BUNDLED_WANXIANG, true))
+                    }
+                    requireNotNull(holder.findViewById(R.id.bundled_notice_close)).setOnClickListener {
+                        bundledIdentity?.let { BundledWanxiang.ignoreDifference(requireContext(), it) }
+                        bundledIdentity = null
+                        refreshBundledNotice()
+                    }
+                }
+            }.apply {
+                key = "bundled_scheme_notice"
+                isPersistent = false
+                isSelectable = false
+                isVisible = false
+                layoutResource = R.layout.preference_bundled_scheme_notice
+            }
+            addPreference(bundledNotice)
 
             // 中州韵引擎整块前置：引擎/方案/输入类型的切换是配置输入法的第一步，
             // 放在「日常调整」之后容易被当成日常项。
@@ -237,6 +299,7 @@ class MainFragment : PaddingPreferenceFragment() {
             }
             addPreference(resultCategory)
 
+            normalPreferences.clear()
             collectNormalPreferences(this)
         }
     }
@@ -245,7 +308,7 @@ class MainFragment : PaddingPreferenceFragment() {
     private fun collectNormalPreferences(group: PreferenceGroup) {
         for (i in 0 until group.preferenceCount) {
             val pref = group.getPreference(i)
-            if (pref === searchPreference || pref === resultCategory) continue
+            if (pref === searchPreference || pref === resultCategory || pref === bundledNotice) continue
             normalPreferences += pref
             if (pref is PreferenceGroup) collectNormalPreferences(pref)
         }
@@ -263,6 +326,7 @@ class MainFragment : PaddingPreferenceFragment() {
         syncSearchBackCallback()
 
         normalPreferences.forEach { it.isVisible = !searching }
+        refreshBundledNotice()
         resultCategory.isVisible = searching
         if (!searching) return
 

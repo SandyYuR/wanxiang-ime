@@ -3,6 +3,9 @@ package org.fcitx.fcitx5.android.data
 
 import android.content.Context
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import org.fcitx.directrime.ProfileArchive
 import java.io.File
@@ -20,6 +23,7 @@ internal object BundledWanxiang {
         val commit: String,
         val sha256: String,
         val files: Int,
+        @SerialName("file_hashes") val fileHashes: Map<String, BundledResourceDigest> = emptyMap(),
     )
 
     fun available(context: Context): Boolean {
@@ -27,8 +31,7 @@ internal object BundledWanxiang {
         return "wanxiang.zip" in names && "manifest.json" in names
     }
 
-    /** The returned temporary ZIP is owned and removed by the caller. */
-    fun copyArchive(context: Context): File {
+    private fun manifest(context: Context): Manifest {
         val manifest = context.assets.open("$DIRECTORY/manifest.json").bufferedReader().use {
             Json.decodeFromString<Manifest>(it.readText())
         }
@@ -38,6 +41,29 @@ internal object BundledWanxiang {
             manifest.sha256.matches(Regex("[0-9a-f]{64}")) && manifest.files > 0) {
             "内置万象方案来源无效"
         }
+        return manifest
+    }
+
+    /** Read-only comparison of the active profile against the APK's resource bytes. */
+    suspend fun difference(context: Context, target: File): BundledResourceDifference? {
+        if (!available(context)) return null
+        val resources = manifest(context).fileHashes
+        val checker = BundledResourceCheck(resources)
+        val id = checker.identity ?: return null
+        if (context.getSharedPreferences("bundled_scheme_notice", Context.MODE_PRIVATE)
+                .getString("ignored", null) == id) return null
+        val coroutine = currentCoroutineContext()
+        return checker.difference(target) { coroutine.ensureActive() }
+    }
+
+    fun ignoreDifference(context: Context, identity: String) {
+        context.getSharedPreferences("bundled_scheme_notice", Context.MODE_PRIVATE)
+            .edit().putString("ignored", identity).apply()
+    }
+
+    /** The returned temporary ZIP is owned and removed by the caller. */
+    fun copyArchive(context: Context): File {
+        val manifest = manifest(context)
         val directory = File(context.cacheDir.canonicalFile, "rime-import")
         check(directory.isDirectory || directory.mkdirs())
         val archive = File.createTempFile("bundled-wanxiang-", ".zip", directory)

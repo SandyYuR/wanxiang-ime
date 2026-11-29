@@ -62,6 +62,16 @@ def validate_zip(archive):
     return len(names)
 
 
+def file_digests(archive):
+    """Hash the actual uncompressed resource bytes, not the ZIP representation."""
+    result = {}
+    for info in sorted(archive.infolist(), key=lambda entry: entry.filename):
+        with archive.open(info) as stream:
+            result[info.filename] = {"size": info.file_size,
+                                     "sha256": hashlib.file_digest(stream, "sha256").hexdigest()}
+    return result
+
+
 def source_config():
     config = json.loads(SOURCE.read_text())
     if config != {"repository": "amzxyz/rime-wanxiang",
@@ -177,8 +187,10 @@ def build(source, output, expected, high_compression=False):
             optimize_zip(packed)
         with zipfile.ZipFile(packed) as archive:
             count = validate_zip(archive)
+            digests = file_digests(archive)
         manifest = {"repository": config["repository"], "branch": config["branch"],
-                    "commit": commit, "sha256": sha(packed), "files": count}
+                    "commit": commit, "sha256": sha(packed), "files": count,
+                    "file_hashes": digests}
         packed.replace(output / "wanxiang.zip")
         (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(json.dumps(manifest))
@@ -196,6 +208,7 @@ def verify(apk, expected, bundle=None):
         assert hashlib.sha256(packed).hexdigest() == manifest["sha256"], "APK scheme checksum mismatch"
         with zipfile.ZipFile(io.BytesIO(packed)) as scheme:
             assert validate_zip(scheme) == manifest["files"], "APK scheme file count mismatch"
+            assert file_digests(scheme) == manifest["file_hashes"], "APK scheme file digest mismatch"
         descriptor = json.loads(archive.read("assets/descriptor.json"))
         assert not any(n.startswith("bundled/rime/") for n in descriptor["files"]), "scheme must not enter shared data sync"
     print(f"Verified bundled Wanxiang {manifest['commit']} in {apk}")

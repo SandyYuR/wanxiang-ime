@@ -19,6 +19,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.core.engine.RimeEngineStore
 import org.fcitx.fcitx5.android.data.WanxiangAdvancedFiles
+import org.fcitx.fcitx5.android.data.BundledWanxiang
 import org.fcitx.fcitx5.android.data.RimeProfileImportTransaction
 import org.fcitx.fcitx5.android.data.RimeProfileUpdateInstaller
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -74,6 +75,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override val lifecycle: FcitxLifecycle get() = registry
     override val isReady get() = registry.currentState == FcitxLifecycle.State.READY && started
     private val epoch = AtomicLong()
+    private val resourceRevision = AtomicLong()
     private val bindingLock = Any()
     private val keyGate = InputKeyGate()
     private data class Binding(val generation: Long, val program: String, val flags: CapabilityFlags, val needsRime: Boolean)
@@ -175,6 +177,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
             override val inputSession get() = this@DirectRimeBackend.inputSession
             override fun enterMaintenance(): Pair<Long, Binding?> {
                 maintenance = true
+                resourceRevision.incrementAndGet()
                 assetPrewarmer.invalidate()
                 keyGate.block()
                 return synchronized(bindingLock) {
@@ -261,6 +264,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
             engineOperations.resetStartupState()
             assetPrewarmer.invalidate()
             try {
+                resourceRevision.incrementAndGet()
                 startupStage("assets") { DataManager.sync() }
                 showUnavailable("正在准备方案文件…")
                 val bundledInstalled = startupStage("config") { config.load(installBundled = !directBootMode) }
@@ -837,6 +841,26 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override suspend fun addons() = arrayOf(AddonInfo("rime", "Rime", "librime 直连引擎", AddonCategory.InputMethod, true, true, true, false))
     override suspend fun setAddonState(name: Array<String>, state: BooleanArray) { require(state.all { it }) { "Rime 引擎不可关闭" } }
     override suspend fun getAddonSubConfig(addon: String, path: String): RawConfig {
+        if (path == "bundled-wanxiang-update") {
+            val target = onOwner {
+                if (!isReady || directBootMode || maintenance) null
+                else Triple(config.current, config.user.canonicalFile, resourceRevision.get())
+            } ?: return RawConfig()
+            // Hashing dictionaries must never block the interactive owner.
+            val difference = withContext(Dispatchers.IO) {
+                BundledWanxiang.difference(context, target.second)
+            } ?: return RawConfig()
+            return onOwner {
+                if (!isReady || maintenance || config.current != target.first ||
+                    config.user.canonicalFile != target.second || resourceRevision.get() != target.third) {
+                    RawConfig()
+                } else RawConfig(arrayOf(
+                    RawConfig("Identity", difference.identity),
+                    RawConfig("Profile", target.first),
+                    RawConfig("File", difference.path),
+                ))
+            }
+        }
         if (path.startsWith("wanxiang-settings/")) {
             val file = path.removePrefix("wanxiang-settings/")
             return onOwner {

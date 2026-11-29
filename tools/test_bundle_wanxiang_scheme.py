@@ -35,6 +35,16 @@ class BundleValidationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "data/charset.txt"):
                 bundle.validate_zip(archive)
 
+    def test_digest_is_based_on_file_content(self):
+        import hashlib
+        with self.archive() as archive:
+            hashes = bundle.file_digests(archive)
+            self.assertEqual(set(hashes), bundle.REQUIRED)
+            self.assertEqual(hashes["data/charset.txt"], {
+                "size": len(b"fixture"),
+                "sha256": hashlib.sha256(b"fixture").hexdigest(),
+            })
+
     def test_all_required_resources(self):
         with self.archive() as archive:
             self.assertEqual(len(bundle.REQUIRED), bundle.validate_zip(archive))

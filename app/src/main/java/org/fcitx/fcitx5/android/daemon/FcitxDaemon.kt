@@ -125,6 +125,8 @@ object FcitxDaemon {
             }
         }
 
+        override val lifecycleState get() = engine.lifecycle.stateFlow
+
         override val lifecycleScope: CoroutineScope
             get() = engine.lifecycle.lifecycleScope
 

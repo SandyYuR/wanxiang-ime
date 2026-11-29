@@ -7,6 +7,8 @@ package org.fcitx.fcitx5.android.daemon
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.StateFlow
+import org.fcitx.fcitx5.android.core.FcitxLifecycle
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
@@ -45,6 +47,8 @@ interface FcitxConnection {
     fun runIfReady(block: suspend FcitxAPI.() -> Unit)
 
     val lifecycleScope: CoroutineScope
+
+    val lifecycleState: StateFlow<FcitxLifecycle.State>? get() = null
 
     val interactiveDispatcher: CoroutineDispatcher? get() = null
 }
