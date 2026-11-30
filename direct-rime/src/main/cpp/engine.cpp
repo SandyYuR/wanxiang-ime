@@ -90,6 +90,24 @@ struct CoreTrace {
 #endif
 };
 std::string safe(const char* value) { return value ? value : ""; }
+
+std::vector<std::string> failedSchemas(RimeApi* api) {
+    std::vector<std::string> failed;
+#if defined(RIME_SCHEMA_PREWARM) && defined(RIME_DEPLOYMENT_FAILURE_SCOPE)
+    if (RIME_API_AVAILABLE(api, get_deployment_result) &&
+        RIME_API_AVAILABLE(api, free_deployment_result)) {
+        RimeDeploymentResult result{};
+        if (api->get_deployment_result(&result)) {
+            ScopeExit cleanup([&] { api->free_deployment_result(&result); });
+            for (size_t i = 0; i < result.failed_schemas.size; ++i)
+                failed.push_back(safe(result.failed_schemas.list[i]));
+        }
+    }
+#else
+    (void)api;
+#endif
+    return failed;
+}
 // Exactly the mask used by fcitx5-rime, including IBus's virtual Super and release.
 int rimeMask(int mask, bool release) {
     int states = mask & ((1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 6));
@@ -187,8 +205,9 @@ void Engine::notification(void* context, RimeSessionId, const char* type, const 
         }
     }
 }
-void Engine::start(const std::string& shared, const std::string& user,
-                   const std::string& version, bool fullCheck, int minLogLevel) {
+bool Engine::start(const std::string& shared, const std::string& user,
+                   const std::string& version, bool fullCheck, int minLogLevel,
+                   bool keepFailedWorkspace) {
     Trace trace("rime.direct.initialize");
     owner();
     if (started_) throw std::logic_error("engine already started");
@@ -197,9 +216,24 @@ void Engine::start(const std::string& shared, const std::string& user,
     initialize(fullCheck);
     acceptPartialDeployment();
     if (fullCheck && deployFailed_.load()) {
+        const auto failed = failedSchemas(api_);
+        // Built-in startup may retain a known failed workspace for management.
+        // The input gate remains DeployFailed; strict activation/update callers
+        // still throw and roll back exactly as before.
+        if (keepFailedWorkspace && !failed.empty()) return false;
+        std::string message = "部署失败";
+        if (!failed.empty()) {
+            message += "：";
+            for (size_t i = 0; i < failed.size(); ++i) {
+                if (i) message += "、";
+                message += failed[i];
+            }
+        }
+        message += "。请查看实时日志，修正配置后重新部署";
         stop();
-        throw std::runtime_error("部署失败，请检查方案文件后重新部署");
+        throw std::runtime_error(message);
     }
+    return !deployFailed_.load();
 }
 void Engine::initialize(bool fullCheck) {
     invalidateStatusCache();
@@ -854,6 +888,7 @@ std::string Engine::schemaSelection() {
         ScopeExit selectedCleanup([&] { api->schema_list_destroy(&selected); });
         for (size_t i = 0; i < selected.size; ++i) selectedIds.push_back(safe(selected.list[i].schema_id));
     }
+    const auto failed = failedSchemas(api_);
     std::ostringstream result;
     if (api->get_available_schema_list(settings, &available)) {
         ScopeExit availableCleanup([&] { api->schema_list_destroy(&available); });
@@ -861,7 +896,9 @@ std::string Engine::schemaSelection() {
             auto id = safe(available.list[i].schema_id);
             auto enabled = std::find(selectedIds.begin(), selectedIds.end(), id) != selectedIds.end();
             if (i) result << '\n';
-            result << (enabled ? '1' : '0') << '\t' << id << '\t' << safe(available.list[i].name);
+            const bool invalid = std::find(failed.begin(), failed.end(), id) != failed.end();
+            result << (invalid ? (enabled ? '2' : '3') : (enabled ? '1' : '0'))
+                   << '\t' << id << '\t' << safe(available.list[i].name);
         }
     }
     return result.str();

@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android.core
 
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * API of fcitx that hides lifecycle stuffs from [Fcitx]
@@ -23,6 +24,9 @@ interface FcitxAPI {
      * Subscribe this flow to receive event sent from fcitx
      */
     val eventFlow: SharedFlow<FcitxEvent<*>>
+
+    /** Published only after workspace maintenance or startup, not on input events. */
+    val schemeConfigurationRevision: StateFlow<Long>? get() = null
 
     /** Synchronous invalidation prevents queued results reaching a different editor. */
     fun invalidateInputSession(): Long = 0

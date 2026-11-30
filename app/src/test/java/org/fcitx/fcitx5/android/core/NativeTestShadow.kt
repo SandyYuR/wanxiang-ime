@@ -25,7 +25,8 @@ internal interface NativeTestDelegate {
     fun end(value: Long): Snapshot = error("Unexpected native end")
     fun selectBuiltin(): Unit = error("Unexpected native selectBuiltin")
     fun configureExternal(fd: Int, entrySymbol: String, identity: String): Unit = error("Unexpected native configureExternal")
-    fun start(shared: String, user: String, version: String, fullCheck: Boolean, minLogLevel: Int): Unit = error("Unexpected native start")
+    fun start(shared: String, user: String, version: String, fullCheck: Boolean, minLogLevel: Int,
+              keepFailedWorkspace: Boolean): Boolean = error("Unexpected native start")
     fun stop(): Unit = error("Unexpected native stop")
     fun sync(): Boolean = error("Unexpected native sync")
 }
@@ -52,8 +53,9 @@ internal class NativeTestShadow {
     @Implementation fun end(value: Long) = delegate.end(value)
     @Implementation fun selectBuiltin() = delegate.selectBuiltin()
     @Implementation fun configureExternal(fd: Int, entrySymbol: String, identity: String) = delegate.configureExternal(fd, entrySymbol, identity)
-    @Implementation fun start(shared: String, user: String, version: String, fullCheck: Boolean, minLogLevel: Int) =
-        delegate.start(shared, user, version, fullCheck, minLogLevel)
+    @Implementation fun start(shared: String, user: String, version: String, fullCheck: Boolean, minLogLevel: Int,
+                              keepFailedWorkspace: Boolean): Boolean =
+        delegate.start(shared, user, version, fullCheck, minLogLevel, keepFailedWorkspace)
     @Implementation fun stop() = delegate.stop()
     @Implementation fun sync() = delegate.sync()
 }

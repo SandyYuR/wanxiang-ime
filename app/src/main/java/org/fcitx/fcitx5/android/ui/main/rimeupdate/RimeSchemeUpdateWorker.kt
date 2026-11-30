@@ -146,7 +146,10 @@ class RimeSchemeUpdateWorker internal constructor(context: Context, parameters: 
                 phase("waiting")
                 return Result.retry()
             }
-            return Result.failure(workDataOf(ERROR to (error.message ?: error.javaClass.simpleName).take(1000),
+            timber.log.Timber.e(error, "Scheme update failed (installing=%s)", installing)
+            val message = if (installing) "资源已准备完成，但安装或部署失败：${error.message ?: error.javaClass.simpleName}。请查看实时日志"
+                else (error.message ?: error.javaClass.simpleName)
+            return Result.failure(workDataOf(ERROR to message.take(1000),
                 TARGET to inputData.getString(TARGET), INDEX to index, COUNT to total, NAME to label))
         } finally {
             host?.close()

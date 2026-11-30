@@ -20,7 +20,8 @@ internal data class PreparedRimeInstall(
  * ownership. This function is synchronous and must only be called from the native owner thread.
  */
 internal object RimeProfileUpdateInstaller {
-    fun install(plan: PreparedRimeInstall, stop: () -> Unit, restart: () -> Unit) {
+    fun install(plan: PreparedRimeInstall, stop: () -> Unit, restart: () -> Unit,
+                validate: () -> Unit = {}) {
         // A failed native stop can leave the slot unsafe. Preserve the existing behavior and let
         // the maintenance owner handle that failure instead of attempting to open it again here.
         stop()
@@ -28,7 +29,7 @@ internal object RimeProfileUpdateInstaller {
             WanxiangUpdateTransaction.install(
                 user = plan.user,
                 payload = plan.payload,
-                activate = restart,
+                activate = { restart(); validate() },
                 deactivate = stop,
                 settings = plan.policy == RimeInstallPolicy.SETTINGS,
                 generic = plan.policy == RimeInstallPolicy.CUSTOM_UPDATE,

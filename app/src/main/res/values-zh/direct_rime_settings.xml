@@ -29,4 +29,7 @@
     <string name="bundled_wanxiang_invalid_name">请输入有效的目录名称，而不是路径。</string>
     <string name="bundled_wanxiang_overwrite_confirm">覆盖当前工作目录「%1$s」中的同名方案资源并重新部署。保留用户词典、个人补丁及安装包未包含的文件，是否继续？</string>
     <string name="bundled_wanxiang_restored">内置万象拼音已安装</string>
+    <string name="rime_scheme_reading">正在读取输入方案…</string>
+    <string name="rime_scheme_deploying">正在部署所选输入方案…</string>
+    <string name="rime_scheme_deploy_failed">方案部署失败，请查看实时日志，修正配置后重新部署</string>
 </resources>

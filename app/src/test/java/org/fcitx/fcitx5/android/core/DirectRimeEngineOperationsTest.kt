@@ -106,12 +106,15 @@ class DirectRimeEngineOperationsTest {
             calls += "external:$identity"
             onConfigure(identity)
         }
-        override fun start(shared: String, user: String, version: String, fullCheck: Boolean, minLogLevel: Int) {
+        override fun start(shared: String, user: String, version: String, fullCheck: Boolean, minLogLevel: Int,
+                           keepFailedWorkspace: Boolean): Boolean {
+            assertFalse("Engine activation and restart must remain strict", keepFailedWorkspace)
             assertTrue(minLogLevel == DirectRimeEngineLog.INFO || minLogLevel == DirectRimeEngineLog.ERROR)
             assertEquals("test-version", version)
             assertEquals(config.user.absolutePath, user)
             calls += "start:${config.current}:$fullCheck"
             onStart(fullCheck)
+            return true
         }
     }
 

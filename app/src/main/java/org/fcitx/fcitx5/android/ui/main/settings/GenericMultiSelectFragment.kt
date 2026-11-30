@@ -9,13 +9,19 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.RawConfig
@@ -36,6 +42,9 @@ class GenericMultiSelectFragment : Fragment() {
     private var dirty = false
     private var selectionRevision = 0L
     private var isLoading = true
+    private var configurationRevision: StateFlow<Long>? = null
+    private var loadedRevision: Long? = null
+    private val schemeRefresh = Mutex()
 
     private val isSchemaSelector: Boolean
         get() = args.addon == ADDON_RIME && args.path == PATH_SCHEMA_SELECTOR &&
@@ -50,25 +59,17 @@ class GenericMultiSelectFragment : Fragment() {
         containerView = root
         val page = withSettingsPage(root)
         val preparing = page.findViewById<View>(R.id.settings_preparing_data)
-        if (isSchemaSelector) preparing?.visibility = View.VISIBLE
+        if (isSchemaSelector) {
+            page.findViewById<TextView>(R.id.settings_preparing_message)?.setText(R.string.rime_scheme_reading)
+            preparing?.visibility = View.VISIBLE
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             val loaded = try {
-                viewModel.fcitx.runOnReady {
-                    val raw = getAddonSubConfig(args.addon, args.path)
-                    val cfg = raw.findByName("cfg") ?: raw
-                    val payload = cfg.findByName(args.option)?.value.orEmpty()
-                    val items = parseItems(payload)
-                    val current = if (isSchemaSelector) readCurrentSchema() else null
-                    Timber.i(
-                        "GenericMultiSelect load addon=%s path=%s option=%s rawItems=%s payloadLen=%d",
-                        args.addon,
-                        args.path,
-                        args.option,
-                        cfg.subItems?.joinToString(",") { it.name },
-                        payload.length
-                    )
-                    if (isSchemaSelector) annotateSchemes(items, current) else items
+                if (isSchemaSelector) {
+                    configurationRevision = viewModel.fcitx.runOnReady { schemeConfigurationRevision }
+                    loadedRevision = configurationRevision?.value
                 }
+                loadItems()
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
@@ -80,23 +81,13 @@ class GenericMultiSelectFragment : Fragment() {
             }
 
             if (isSchemaSelector) {
-                val schemeUi = SchemeSettingsList(
-                    requireContext(), loaded, args.min,
+                renderSchemes(root, loaded,
                     savedInstanceState?.getStringArrayList("expanded_schemes")?.toSet(),
                     savedInstanceState?.getStringArrayList("expanded_groups")?.toSet(),
-                    onSelectionChanged = { dirty = true; selectionRevision++ },
-                    onMinimumReached = {
-                        requireContext().toast(getString(R.string.generic_multiselect_min, args.min))
-                    },
-                    onSettingChanged = ::switchRuntimeSetting,
-                )
-                schemes = schemeUi
-                root.addView(schemeUi.root)
-                savedInstanceState?.getInt("scheme_scroll")?.let { y ->
-                    schemeUi.root.post { schemeUi.root.scrollTo(0, y) }
-                }
+                    savedInstanceState?.getInt("scheme_scroll") ?: 0)
                 viewModel.disableToolbarEditButton()
                 isLoading = false
+                observeSchemeChanges(root)
                 return@launch
             }
 
@@ -137,6 +128,130 @@ class GenericMultiSelectFragment : Fragment() {
         return page
     }
 
+    private suspend fun loadItems(): List<MultiItem> =
+        viewModel.fcitx.runOnReady {
+            val raw = getAddonSubConfig(args.addon, args.path)
+            val cfg = raw.findByName("cfg") ?: raw
+            val payload = cfg.findByName(args.option)?.value.orEmpty()
+            val items = parseItems(payload)
+            val current = if (isSchemaSelector) readCurrentSchema() else null
+            Timber.i(
+                "GenericMultiSelect load addon=%s path=%s option=%s rawItems=%s payloadLen=%d",
+                args.addon,
+                args.path,
+                args.option,
+                cfg.subItems?.joinToString(",") { it.name },
+                payload.length
+            )
+            if (isSchemaSelector) items.map { it.copy(current = !it.failed && it.id == current) } else items
+        }
+
+    private fun renderSchemes(root: FrameLayout, items: List<MultiItem>,
+                              expanded: Set<String>?, groups: Set<String>?, scroll: Int) {
+        val schemeUi = SchemeSettingsList(
+            requireContext(), items, args.min, expanded, groups,
+            onSelectionChanged = ::deploySelection,
+            onMinimumReached = {
+                requireContext().toast(getString(R.string.generic_multiselect_min, args.min))
+            },
+            onSettingChanged = ::switchRuntimeSetting,
+            onLoadSettings = ::loadSchemeSettings,
+        )
+        schemes = schemeUi
+        root.removeAllViews()
+        root.addView(schemeUi.root)
+        schemeUi.root.post { schemeUi.root.scrollTo(0, scroll) }
+        schemeUi.loadExpanded()
+    }
+
+    private suspend fun observeSchemeChanges(root: FrameLayout) {
+        val revisions = configurationRevision ?: return
+        viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            revisions.collect {
+                schemeRefresh.withLock {
+                    if (containerView === root && revisions.value != loadedRevision) {
+                        refreshSchemes(root)
+                    }
+                }
+            }
+        }
+    }
+
+    // All invalidation comes from explicit engine maintenance. The row models
+    // own their settings for the life of this view; no timer or file scan.
+    private suspend fun refreshSchemes(root: FrameLayout) {
+        val previous = schemes ?: return
+        previous.setDeploying(true)
+        val revision = configurationRevision?.value
+        try {
+            val refreshed = loadItems()
+            if (containerView === root) {
+                renderSchemes(root, refreshed, previous.expandedSchemes,
+                    previous.expandedGroups, previous.root.scrollY)
+                loadedRevision = revision
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            Timber.w(e, "Failed to refresh input schemes")
+            if (isAdded) context?.toast(R.string.direct_rime_config_unavailable)
+        } finally {
+            previous.setDeploying(false)
+        }
+    }
+
+    private fun loadSchemeSettings(item: MultiItem) {
+        val schemeUi = schemes ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            var settings: List<RuntimeSetting>? = null
+            try {
+                settings = viewModel.fcitx.runOnReady { readRuntimeSettings(item.id) }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to read settings for scheme %s", item.id)
+                if (isAdded) context?.toast(R.string.rime_runtime_settings_failed)
+            } finally {
+                if (schemes === schemeUi) schemeUi.finishLoading(item.id, settings)
+            }
+        }
+    }
+
+    private fun deploySelection() {
+        val previous = schemes ?: return
+        val root = containerView ?: return
+        val page = view ?: return
+        val preparing = page.findViewById<View>(R.id.settings_preparing_data)
+        page.findViewById<TextView>(R.id.settings_preparing_message)?.setText(R.string.rime_scheme_deploying)
+        preparing?.visibility = View.VISIBLE
+        previous.setDeploying(true)
+        val payload = encodeItems(previous.entries)
+        val ctx = requireContext()
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                schemeRefresh.withLock {
+                    try {
+                        withContext(NonCancellable) {
+                            viewModel.fcitx.runOnReady {
+                                setAddonSubConfig(args.addon, args.path, RawConfig(arrayOf(RawConfig(args.option, payload))))
+                            }
+                        }
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (e: Exception) {
+                        Timber.e(e, "Failed to deploy selected schemes")
+                        if (isAdded) ctx.toast(R.string.rime_scheme_deploy_failed)
+                    } finally {
+                        if (containerView === root) refreshSchemes(root)
+                    }
+                }
+            } finally {
+                previous.setDeploying(false)
+                preparing?.visibility = View.GONE
+            }
+        }
+    }
+
     private suspend fun org.fcitx.fcitx5.android.core.FcitxAPI.readRuntimeSettings(schema: String): List<RuntimeSetting> {
         val raw = getAddonSubConfig(ADDON_RIME, "runtime-settings/$schema")
         return raw.subItems.orEmpty().mapNotNull { group ->
@@ -150,20 +265,6 @@ class GenericMultiSelectFragment : Fragment() {
                 mode, group.findByName("Fixed")?.value == "1", values,
                 group.findByName("Path")?.value.orEmpty())
         }
-    }
-
-    private suspend fun org.fcitx.fcitx5.android.core.FcitxAPI.annotateSchemes(
-        items: List<MultiItem>, current: String?,
-    ): List<MultiItem> = items.map { item ->
-        val types = try {
-            readRuntimeSettings(item.id)
-        } catch (c: CancellationException) {
-            throw c
-        } catch (e: Exception) {
-            Timber.w(e, "Failed to read type groups for scheme %s", item.id)
-            emptyList()
-        }
-        item.copy(runtimeSettings = types, current = item.id == current)
     }
 
     private suspend fun org.fcitx.fcitx5.android.core.FcitxAPI.readCurrentSchema(): String? = try {
@@ -227,7 +328,7 @@ class GenericMultiSelectFragment : Fragment() {
     override fun onStop() {
         super.onStop()
         val entries = (schemes?.entries ?: ui?.entries)?.toList() ?: return
-        if (!dirty) return
+        if (isSchemaSelector || !dirty) return
         val selectedCount = entries.count { it.selected }
         if (selectedCount < args.min) {
             requireContext().toast(getString(R.string.generic_multiselect_min, args.min))
@@ -246,10 +347,17 @@ class GenericMultiSelectFragment : Fragment() {
                 payload.length
             )
             val config = RawConfig(arrayOf(RawConfig(args.option, payload)))
-            viewModel.fcitx.runOnReady {
-                setAddonSubConfig(args.addon, args.path, config)
+            try {
+                viewModel.fcitx.runOnReady {
+                    setAddonSubConfig(args.addon, args.path, config)
+                }
+                if (revision == selectionRevision) dirty = false
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to save selection")
+                context?.toast(R.string.direct_rime_config_unavailable)
             }
-            if (revision == selectionRevision) dirty = false
         }
     }
 
@@ -257,6 +365,8 @@ class GenericMultiSelectFragment : Fragment() {
         containerView = null
         ui = null
         schemes = null
+        configurationRevision = null
+        loadedRevision = null
         isLoading = true
         super.onDestroyView()
     }
@@ -268,9 +378,10 @@ class GenericMultiSelectFragment : Fragment() {
             val parts = line.split('\t', limit = 3)
             if (parts.size < 3) return@mapNotNull null
             MultiItem(
-                selected = parts[0] == "1",
+                selected = parts[0] == "1" || parts[0] == "2",
                 id = parts[1],
-                label = sanitizeLabel(parts[2])
+                label = sanitizeLabel(parts[2]),
+                failed = parts[0] == "2" || parts[0] == "3"
             )
         }.toList()
     }

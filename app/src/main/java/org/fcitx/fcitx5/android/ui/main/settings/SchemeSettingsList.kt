@@ -42,15 +42,19 @@ internal data class MultiItem(
     val label: String,
     val runtimeSettings: List<RuntimeSetting> = emptyList(),
     val current: Boolean = false,
-)
+    val failed: Boolean = false,
+    val runtimeSettingsLoaded: Boolean = runtimeSettings.isNotEmpty(),
+) {
+    val canExpand get() = !failed &&
+        (runtimeSettings.isNotEmpty() || (selected && !runtimeSettingsLoaded))
+}
 
 /** Expansion is UI state, separate from the persisted enabled scheme list. */
 internal class SchemeExpansionState(
     items: List<MultiItem>, restored: Set<String>? = null,
 ) {
-    private val expandable = items.filter { it.runtimeSettings.isNotEmpty() }.map { it.id }.toSet()
-    val expanded = (restored ?: items.filter { it.selected }.map { it.id }.toSet())
-        .intersect(expandable).toMutableSet()
+    private val expandable = items.filter { it.canExpand }.map { it.id }.toSet()
+    val expanded = (restored ?: emptySet()).intersect(expandable).toMutableSet()
 
     fun toggle(id: String) {
         if (id in expandable && !expanded.remove(id)) expanded.add(id)
@@ -71,6 +75,7 @@ internal class SchemeSettingsList(
     private val onSelectionChanged: () -> Unit,
     private val onMinimumReached: () -> Unit,
     private val onSettingChanged: (MultiItem, RuntimeSetting, List<String>) -> Unit,
+    private val onLoadSettings: (MultiItem) -> Unit,
 ) {
     private val models = items.associateBy { it.id }.toMutableMap()
     val entries get() = models.values.toList()
@@ -80,6 +85,42 @@ internal class SchemeSettingsList(
     val expandedGroups get() = openGroups.toSet()
     private val pending = mutableSetOf<Pair<String, String>>()
     private val rows = mutableMapOf<Pair<String, String>, SettingRow>()
+    private val schemeRows = mutableListOf<SchemeRow>()
+    private val pendingLoads = mutableSetOf<String>()
+    private var deploying = false
+
+    private fun loadSettings(id: String) {
+        val item = models.getValue(id)
+        if (deploying || !item.canExpand || item.runtimeSettingsLoaded ||
+            !pendingLoads.add(id)) return
+        schemeRows.firstOrNull { it.id == id }?.refresh()
+        onLoadSettings(item)
+    }
+
+    fun loadExpanded() {
+        expandedSchemes.forEach(::loadSettings)
+    }
+
+    fun finishLoading(id: String, settings: List<RuntimeSetting>?) {
+        pendingLoads.remove(id)
+        val item = models[id] ?: return
+        if (settings != null) {
+            models[id] = item.copy(runtimeSettings = settings, runtimeSettingsLoaded = true)
+            if (settings.isEmpty()) expansion.expanded.remove(id)
+            schemeRows.firstOrNull { it.id == id }?.buildSettings(settings)
+        } else {
+            // A transient read error is not evidence of a failed deployment.
+            // Collapse so the next explicit expansion can retry.
+            expansion.expanded.remove(id)
+        }
+        schemeRows.firstOrNull { it.id == id }?.refresh()
+    }
+
+    fun setDeploying(value: Boolean) {
+        deploying = value
+        schemeRows.forEach { it.refresh() }
+        rows.values.forEach { it.update(null) }
+    }
     private fun dp(n: Int) = (n * context.resources.displayMetrics.density + 0.5f).toInt()
     private fun color(attr: Int) = context.settingsColor(attr)
     private val foreground = color(com.google.android.material.R.attr.colorOnSurface)
@@ -102,7 +143,8 @@ internal class SchemeSettingsList(
 
     init {
         for (item in items) {
-            content.addView(SchemeRow(item).card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            val row = SchemeRow(item).also { schemeRows.add(it) }
+            content.addView(row.card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 bottomMargin = dp(6)
             })
         }
@@ -136,9 +178,13 @@ internal class SchemeSettingsList(
     }
 
     private inner class SchemeRow(initial: MultiItem) {
-        private val id = initial.id
+        val id = initial.id
         private val body = column().apply { setPaddingRelative(dp(48), 0, dp(4), dp(4)) }
         private val arrow = expandIcon()
+        private val loading = ProgressBar(context, null, android.R.attr.progressBarStyleSmall).apply {
+            isVisible = false
+            isIndeterminate = true
+        }
         private val header = line().apply {
             minimumHeight = dp(56)
             setPaddingRelative(0, dp(3), dp(4), dp(3))
@@ -157,11 +203,20 @@ internal class SchemeSettingsList(
                 if (initial.current) addView(label(context.getString(R.string.rime_schema_current), 13f, primary))
             }
             title.addView(names, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            if (initial.runtimeSettings.isNotEmpty()) {
-                title.addView(arrow, LinearLayout.LayoutParams(dp(20), dp(20)))
-                title.clickSurface {
+            if (initial.failed) {
+                title.alpha = 0.5f
+                title.addView(label("!", 18f, secondary).apply {
+                    contentDescription = context.getString(R.string.rime_scheme_deploy_failed)
+                    setPaddingRelative(dp(8), 0, dp(8), 0)
+                })
+            }
+            title.addView(arrow, LinearLayout.LayoutParams(dp(20), dp(20)))
+            title.addView(loading, LinearLayout.LayoutParams(dp(20), dp(20)))
+            title.clickSurface {
+                if (!deploying && models.getValue(id).canExpand) {
                     expansion.toggle(id)
                     refresh()
+                    if (id in expansion.expanded) loadSettings(id)
                 }
             }
             header.addView(check, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -169,15 +224,13 @@ internal class SchemeSettingsList(
             stack.addView(header)
             stack.addView(body)
             stack.addView(divider())
-            initial.runtimeSettings.forEach { setting ->
-                val row = SettingRow(id, setting)
-                rows[id to setting.group] = row
-                body.addView(row.root)
-            }
+            buildSettings(initial.runtimeSettings)
             check.setOnClickListener {
                 val item = models.getValue(id)
                 val enabled = check.isChecked
-                if (!enabled && entries.count { it.selected } <= minimum) {
+                if (deploying || (enabled && item.failed)) {
+                    check.isChecked = item.selected
+                } else if (!enabled && entries.count { it.selected && !it.failed } <= minimum && !item.failed) {
                     check.isChecked = true
                     onMinimumReached()
                 } else if (enabled != item.selected) {
@@ -190,16 +243,33 @@ internal class SchemeSettingsList(
             refresh()
         }
 
-        private fun refresh() {
-            val item = models.getValue(id)
-            val expanded = id in expansion.expanded && item.runtimeSettings.isNotEmpty()
-            body.isVisible = expanded
-            arrow.rotation = if (expanded) 180f else 0f
-            if (item.runtimeSettings.isNotEmpty()) {
-                ViewCompat.setStateDescription(title, context.getString(
-                    if (expanded) R.string.rime_settings_expanded else R.string.rime_settings_collapsed
-                ))
+        fun buildSettings(settings: List<RuntimeSetting>) {
+            body.removeAllViews()
+            rows.keys.removeAll { it.first == id }
+            settings.forEach { setting ->
+                val row = SettingRow(id, setting)
+                rows[id to setting.group] = row
+                body.addView(row.root)
             }
+        }
+
+        fun refresh() {
+            val item = models.getValue(id)
+            check.isEnabled = !deploying && (!item.failed || item.selected)
+            check.alpha = if (item.failed) 0.5f else 1f
+            val expandable = item.canExpand
+            title.isEnabled = !deploying && expandable
+            title.isClickable = title.isEnabled
+            title.isFocusable = title.isEnabled
+            val expanded = expandable && id in expansion.expanded
+            val busy = id in pendingLoads
+            body.isVisible = expanded && item.runtimeSettings.isNotEmpty()
+            loading.isVisible = expanded && busy
+            arrow.isVisible = expandable && !(expanded && busy)
+            arrow.rotation = if (expanded) 180f else 0f
+            ViewCompat.setStateDescription(title, if (expandable) context.getString(
+                if (expanded) R.string.rime_settings_expanded else R.string.rime_settings_collapsed
+            ) else null)
         }
     }
 
@@ -262,7 +332,8 @@ internal class SchemeSettingsList(
         }
 
         private fun submit(values: List<String>) {
-            if (setting.fixed || values == setting.selected || !pending.add(key)) return
+            if (deploying || models.getValue(schema).failed ||
+                setting.fixed || values == setting.selected || !pending.add(key)) return
             refresh()
             onSettingChanged(models.getValue(schema), setting, values)
         }
@@ -274,7 +345,7 @@ internal class SchemeSettingsList(
 
         private fun refresh() {
             val busy = key in pending
-            val editable = !setting.fixed && !busy
+            val editable = !deploying && !models.getValue(schema).failed && !setting.fixed && !busy
             val selected = if (setting.mode == 2 && setting.selected.size > 3) {
                 context.getString(R.string.rime_settings_selected_count, setting.selected.size)
             } else setting.summary() ?: context.getString(R.string.none)

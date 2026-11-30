@@ -113,8 +113,9 @@ internal object Native {
      */
     external fun start(
         shared: String, user: String, version: String,
-        fullCheck: Boolean = false, minLogLevel: Int = 2
-    )
+        fullCheck: Boolean = false, minLogLevel: Int = 2,
+        keepFailedWorkspace: Boolean = false
+    ): Boolean
     external fun stop()
     external fun begin(generation: Long, program: String): Snapshot
     external fun beginInput(generation: Long, program: String, noLearning: Boolean): Snapshot

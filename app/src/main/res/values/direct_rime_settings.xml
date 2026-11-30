@@ -29,4 +29,7 @@
     <string name="bundled_wanxiang_invalid_name">Enter a valid directory name, not a path.</string>
     <string name="bundled_wanxiang_overwrite_confirm">Replace the bundled scheme files in “%1$s” and redeploy. User dictionaries, personal overrides and files not included in the APK are retained. Continue?</string>
     <string name="bundled_wanxiang_restored">Bundled Wanxiang Pinyin installed</string>
+    <string name="rime_scheme_reading">Reading input schemes…</string>
+    <string name="rime_scheme_deploying">Deploying selected input schemes…</string>
+    <string name="rime_scheme_deploy_failed">Scheme deployment failed. Check the logs, correct the configuration and redeploy.</string>
 </resources>

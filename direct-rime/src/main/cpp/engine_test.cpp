@@ -920,6 +920,17 @@ void testUsableDeploymentWarning() {
     CHECK(engine.begin(1, "editor").gate == Ready);
     CHECK(engine.deploy() && engine.deploymentDegraded());
     engine.stop();
+    // The built-in settings UI can retain a failed workspace without
+    // creating a session, and retry after the configuration is corrected.
+    f = {}; auto recoveryApi = api(); Engine recovery(&recoveryApi);
+    f.failDeploy = true; f.hasDeploymentResult = true;
+    f.initialSchema = "test"; f.failed = {"test"};
+    CHECK(!recovery.start("shared", "user", "development", true, 2, true));
+    CHECK(recovery.begin(1, "editor").gate == DeployFailed);
+    f.failDeploy = false;
+    CHECK(recovery.deploy());
+    CHECK(recovery.begin(2, "editor").gate == Ready);
+    recovery.stop();
     auto rejected = [](bool known, const std::string& initial,
                        const std::vector<std::string>& good,
                        const std::vector<std::string>& bad, bool otherTaskFailed = false) {

@@ -199,7 +199,11 @@ class WanxiangUpdateWorker internal constructor(context: Context, parameters: Wo
                 keepDownloads = true
                 phase("waiting", applicationContext.getString(R.string.wanxiang_waiting))
                 Result.retry()
-            } else failure(error.stackTraceToString().take(8000))
+            } else {
+                timber.log.Timber.e(error, "Wanxiang update failed (installing=%s)", installing)
+                failure(if (installing) "下载完成，但安装或部署失败：${error.message ?: error.javaClass.simpleName}。请查看实时日志"
+                    else (error.message ?: error.javaClass.simpleName))
+            }
         } finally {
             host?.close()
             withContext(NonCancellable + Dispatchers.IO) {

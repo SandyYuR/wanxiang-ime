@@ -73,6 +73,20 @@ class RimeProfileUpdateInstallerTest {
         assertEquals("old", File(user, "default.yaml").readText())
     }
 
+    @Test fun partialDeploymentValidationRollsBackWithoutRejectingRecovery() {
+        val (plan, user) = plan(RimeInstallPolicy.CUSTOM_UPDATE)
+        val calls = mutableListOf<String>()
+        val error = runCatching {
+            RimeProfileUpdateInstaller.install(plan, stop = { calls += "stop" },
+                restart = { calls += File(user, "default.yaml").readText() },
+                validate = { error("partial deployment") })
+        }.exceptionOrNull()
+
+        assertEquals("partial deployment", error?.message)
+        assertEquals(listOf("stop", "new", "stop", "old"), calls)
+        assertEquals("old", File(user, "default.yaml").readText())
+    }
+
     @Test fun validationFailureBeforeTheTransactionTryStillRestartsTheStoppedEngine() {
         val (plan, user) = plan(RimeInstallPolicy.CUSTOM_UPDATE, "user.yaml")
         val calls = mutableListOf<String>()

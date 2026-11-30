@@ -10,6 +10,8 @@ import android.widget.Toast
 import androidx.tracing.trace
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import org.fcitx.directrime.Native
 import org.fcitx.directrime.Snapshot
@@ -76,6 +78,8 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override val isReady get() = registry.currentState == FcitxLifecycle.State.READY && started
     private val epoch = AtomicLong()
     private val resourceRevision = AtomicLong()
+    private val schemeRevision = MutableStateFlow(0L)
+    override val schemeConfigurationRevision = schemeRevision.asStateFlow()
     private val bindingLock = Any()
     private val keyGate = InputKeyGate()
     private data class Binding(val generation: Long, val program: String, val flags: CapabilityFlags, val needsRime: Boolean)
@@ -190,6 +194,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
             }
             override fun leaveMaintenance() {
                 maintenance = false
+                schemeRevision.value = resourceRevision.get()
                 keyGate.running(started)
                 engineScope.launch { requestAssetPrewarm() }
             }
@@ -270,14 +275,19 @@ class DirectRimeBackend(context: Context) : InputEngine {
                 val bundledInstalled = startupStage("config") { config.load(installBundled = !directBootMode) }
                 startupStage("engine-selection") { engineOperations.configureSelectedEngine() }
                 showUnavailable(if (bundledInstalled) "正在首次部署…" else "正在启动中州韵…")
-                startupStage("native") { Native.start(shared.absolutePath, config.user.absolutePath, BuildConfig.VERSION_NAME,
-                    fullCheck = bundledInstalled || engineOperations.newActivation || WanxiangAdvancedFiles.needsDeploymentRepair(config.user),
-                    minLogLevel = DirectRimeEngineLog.minLevel()) }
+                val usable = startupStage("native") {
+                    Native.start(shared.absolutePath, config.user.absolutePath, BuildConfig.VERSION_NAME,
+                        fullCheck = bundledInstalled || engineOperations.newActivation || WanxiangAdvancedFiles.needsDeploymentRepair(config.user),
+                        minLogLevel = DirectRimeEngineLog.minLevel(),
+                        keepFailedWorkspace = !directBootMode && engineOperations.activeSelection.kind ==
+                            org.fcitx.fcitx5.android.core.engine.RimeEngineKind.BUILTIN)
+                }
                 started = true
                 registerMemoryCallbacks()
-                startupError = ""
+                startupError = if (usable) "" else "方案部署失败，请查看实时日志，修正配置后重新部署"
                 refreshSchemas()
                 engineOperations.startupSucceeded()
+                if (!usable) showUnavailable(startupError)
             } catch (e: Exception) {
                 engineOperations.startupFailed(e)
                 startupError = e.message ?: "引擎启动失败"
@@ -289,6 +299,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
             keyGate.running(started)
         },
         afterReady = {
+            schemeRevision.value = resourceRevision.get()
             // A successful native start must retire the preparation panel even without an editor.
             if (started && startupError.isEmpty()) showUnavailable("")
             events.offer(listOf(FcitxEvent.ReadyEvent()))
@@ -790,8 +801,11 @@ class DirectRimeBackend(context: Context) : InputEngine {
         if (started && engineOperations.activeSelection.kind ==
             org.fcitx.fcitx5.android.core.engine.RimeEngineKind.BUILTIN
         ) {
-            check(Native.deploy()) { "部署失败，请检查方案文件后重新部署" }
+            val ok = Native.deploy()
+            refreshSchemas()
+            check(ok) { "部署失败，请查看实时日志，修正方案后重新部署" }
         } else restartNative()
+        startupError = ""
         showDeploymentWarning()
     }
     private suspend fun synchronize() = maintenanceCoordinator.run(synchronizing = true) {
@@ -821,7 +835,10 @@ class DirectRimeBackend(context: Context) : InputEngine {
         publicationState.clearStatusActions()
     }
     private fun stopNativeForRestart() = engineOperations.stopForRestart()
-    private fun restartNative() = engineOperations.restart()
+    private fun restartNative() {
+        engineOperations.restart()
+        startupError = ""
+    }
 
     override fun setLogRule(verbose: Boolean) {}
     override fun translate(str: String, domain: String) = str
@@ -874,7 +891,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
         if (path.startsWith("runtime-settings/")) {
             return onOwner {
                 val schema = path.removePrefix("runtime-settings/")
-                if (!started || directBootMode || maintenance) return@onOwner RawConfig()
+                check(started && !directBootMode && !maintenance) { "输入引擎正在准备或不可用" }
                 val groups = Native.runtimeSettings(schema).mapNotNull { group ->
                     val runtime = Native.runtimeSetting(schema, group).toList()
                     if (runtime.size < 6 || (runtime.size - 3) % 3 != 0) return@mapNotNull null
@@ -936,7 +953,9 @@ class DirectRimeBackend(context: Context) : InputEngine {
                     context,
                     this@DirectRimeBackend.config,
                     config,
-                )?.let { RimeProfileUpdateInstaller.install(it, ::stopNativeForRestart, ::restartNative) }
+                )?.let { RimeProfileUpdateInstaller.install(it, ::stopNativeForRestart, ::restartNative) {
+                    check(!Native.deploymentDegraded()) { "部分方案部署失败，请查看实时日志" }
+                } }
             } }
             "wanxiang-update" -> withContext(NonCancellable) { maintain {
                 org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
@@ -944,14 +963,20 @@ class DirectRimeBackend(context: Context) : InputEngine {
                     context,
                     this@DirectRimeBackend.config,
                     config,
-                )?.let { RimeProfileUpdateInstaller.install(it, ::stopNativeForRestart, ::restartNative) }
+                )?.let { RimeProfileUpdateInstaller.install(it, ::stopNativeForRestart, ::restartNative) {
+                    check(!Native.deploymentDegraded()) { "部分方案部署失败，请查看实时日志" }
+                } }
             } }
             "deploy" -> redeployRime()
             "sync" -> synchronize()
             "schema-selector" -> maintain {
                 val command = DirectRimeManagementCommands.schemaSelection(config)
                 check(Native.selectSchemas(command.ids.toTypedArray())) { "无法保存输入方案选择" }
-                check(Native.deploy()) { "部署失败，请检查方案文件" }
+                val ok = Native.deploy()
+                refreshSchemas()
+                check(ok) { "部署失败，请查看实时日志，修正方案后重新部署" }
+                startupError = ""
+                showDeploymentWarning()
             }
             "profile-manager" -> maintain {
                 require(!directBootMode) { "首次解锁前不能管理 Rime 工作目录" }

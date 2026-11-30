@@ -41,9 +41,9 @@ public:
     explicit Engine(RimeApi* api);
     // minLogLevel is librime's min_log_level (0=INFO, 2=ERROR). The logger is process-wide,
     // so only the first start after a process launch can change it.
-    void start(const std::string& shared, const std::string& user,
+    bool start(const std::string& shared, const std::string& user,
                const std::string& version = "development", bool fullCheck = false,
-               int minLogLevel = 2);
+               int minLogLevel = 2, bool keepFailedWorkspace = false);
     void stop();
     Snapshot begin(int64_t generation, const std::string& program, bool noLearning = false);
     Snapshot end(int64_t generation);

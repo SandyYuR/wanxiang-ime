@@ -11,15 +11,28 @@ class SchemeSettingsListTest {
     private val items = listOf(
         MultiItem(true, "one", "One", listOf(setting)),
         MultiItem(false, "two", "Two", listOf(setting)),
-        MultiItem(true, "plain", "Plain"),
+        MultiItem(true, "plain", "Plain", runtimeSettingsLoaded = true),
     )
 
-    @Test fun enabledSchemesExpandByDefault() {
-        assertEquals(setOf("one"), SchemeExpansionState(items).expanded)
+    @Test fun schemesStartCollapsedUntilExplicitlyExpanded() {
+        assertEquals(emptySet<String>(), SchemeExpansionState(items).expanded)
+    }
+
+    @Test fun unloadedEnabledSchemeCanExpandButKnownEmptyAndFailedCannot() {
+        val unloaded = MultiItem(true, "lazy", "Lazy")
+        val disabled = MultiItem(false, "disabled", "Disabled")
+        val failed = MultiItem(true, "failed", "Failed", failed = true)
+        val empty = unloaded.copy(id = "empty", runtimeSettingsLoaded = true)
+        val state = SchemeExpansionState(listOf(unloaded, disabled, failed, empty))
+        listOf(unloaded, disabled, failed, empty).forEach { state.toggle(it.id) }
+        assertEquals(setOf("lazy"), state.expanded)
+        assertEquals(setOf("lazy"), SchemeExpansionState(
+            listOf(unloaded, disabled, failed, empty), setOf("lazy", "failed", "empty")
+        ).expanded)
     }
 
     @Test fun enablingAndDisablingFollowExpansionWithoutChangingOtherSchemes() {
-        val state = SchemeExpansionState(items)
+        val state = SchemeExpansionState(items, setOf("one"))
         state.onEnabled("two", true)
         assertEquals(setOf("one", "two"), state.expanded)
         state.onEnabled("one", false)
@@ -29,7 +42,7 @@ class SchemeSettingsListTest {
     }
 
     @Test fun manualCollapseAndRestoreDoNotDependOnEnabledState() {
-        val state = SchemeExpansionState(items)
+        val state = SchemeExpansionState(items, setOf("one"))
         state.toggle("one")
         state.toggle("two")
         state.toggle("plain")
