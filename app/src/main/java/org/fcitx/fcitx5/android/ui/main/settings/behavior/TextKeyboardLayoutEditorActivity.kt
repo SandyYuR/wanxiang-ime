@@ -726,8 +726,8 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             forcedVariantProvider = {
                 if (editingSplit) LayoutVariant.Split else LayoutVariant.Docked
             },
-            composingPreviewProvider = { previewComposing }
-
+            composingPreviewProvider = { previewComposing },
+            englishLayoutProvider = { libraryLayout?.let { it.role == KeyboardRole.ENGLISH } }
         )
     }
     
@@ -1496,6 +1496,8 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
                 if (title.isBlank()) return@setPositiveButton
                 libraryLayout = layout.copy(name = title, role = roles[role.selectedItemPosition],
                     author = author.text.toString().trim(), alias = alias.text.toString().trim())
+                updateToolbarSubtitle()
+                currentLayout?.let { previewManager.updatePreview(it, resolvePreviewLabel(), fcitxConnection) }
                 updateSaveButtonState()
             }.show()
     }
@@ -1570,7 +1572,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         if (initialEntry != null) currentLayout = initialEntry.layoutName
 
         // 初始化 currentLayout 和 previewSubModeLabel（基于当前 IME 状态）
-        val (currentIme, fcitxLabels) = subModeManager.fetchCurrentImeAndSubModeLabels(currentLayout.orEmpty())
+        val (currentIme, schemaLabels) = subModeManager.fetchCurrentImeAndSubModeLabels()
         val currentImeUniqueName = currentIme?.uniqueName
         val currentSubModeLabel = currentIme?.subMode?.label?.ifEmpty { currentIme.subMode.name }?.takeIf { it.isNotBlank() }
 
@@ -1594,7 +1596,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
 
         // 设置 previewSubModeLabel
         val layoutLabels = subModeManager.extractSubModeLabelsFromLayout(currentLayout.orEmpty())
-        val allLabels = SubModeManager.mergeSubModeLabels(fcitxLabels, layoutLabels, subModeManager.nameToIdMap)
+        val allLabels = SubModeManager.mergeSubModeLabels(schemaLabels, layoutLabels, subModeManager.nameToIdMap)
 
         // 只选中"当前方案且确有专用布局"的那一项；否则停在「默认」项（=基础布局），
         // 这正是该方案在运行时实际使用的布局。停在方案名上却编辑基础布局会造成无声错位。
@@ -1787,7 +1789,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             }
         }
 
-        val subModeState = subModeManager.resolveSubModeState(layoutName, layoutLabels)
+        val subModeState = subModeManager.resolveSubModeState(layoutLabels)
         val currentIme = subModeState.currentIme
         val labels = subModeState.labels
         // The selector uses existing storage keys, including schema IDs. Resolve an old
@@ -2587,8 +2589,8 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         val hasMultiSubmodeSupport = if (isRime) {
             true
         } else {
-            val (currentIme, fcitxLabels) = subModeManager.fetchCurrentImeAndSubModeLabels(layoutName)
-            fcitxLabels.size > 1
+            val (currentIme, schemaLabels) = subModeManager.fetchCurrentImeAndSubModeLabels()
+            schemaLabels.size > 1
         }
 
         val launchIntent = Intent(this, KeyEditorActivity::class.java).apply {
@@ -2650,8 +2652,8 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         val hasMultiSubmodeSupport = if (isRime) {
             true
         } else {
-            val (currentIme, fcitxLabels) = subModeManager.fetchCurrentImeAndSubModeLabels(layoutName)
-            fcitxLabels.size > 1
+            val (currentIme, schemaLabels) = subModeManager.fetchCurrentImeAndSubModeLabels()
+            schemaLabels.size > 1
         }
 
         val launchIntent = Intent(this, KeyEditorActivity::class.java).apply {

@@ -16,18 +16,10 @@ import org.fcitx.fcitx5.android.core.FcitxAPI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.manager.SubModeManager
-import timber.log.Timber
 
-/**
- * Rime 方案切换菜单：语言键长按弹出。
- *
- * 与布局编辑器的「不同方案不同布局」共用 SubModeManager 的 selector 语义
- * （状态区方案菜单 → 分隔符之前的条目 → 去掉首位西文伪条目），点选后经
- * [FcitxAPI.activateAction] 把动作 id 写回引擎，引擎侧切方案并广播状态更新。
- */
+/** The IME menu lists enabled Rime schemes and selects by schema ID. */
 object RimeSchemaMenuDialog {
-    suspend fun build(
+    fun build(
         fcitx: FcitxAPI,
         service: FcitxInputMethodService,
         context: Context,
@@ -36,20 +28,15 @@ object RimeSchemaMenuDialog {
         val inputSession = fcitx.inputSession
         val themed = SettingsUiPreferences.themedContext(context, SettingsUiPreferences.read(context))
         val builder = SettingsChoiceDialogBuilder(themed, ChoiceWidth(220, 340))
-        val actions =
-            runCatching { fcitx.statusArea() }
-                .onFailure { Timber.w(it, "Failed to resolve rime schema menu") }
-                .getOrElse { emptyArray() }
-        val entries = SubModeManager.resolveSchemaMenuEntries(actions)
-        val selected = SubModeManager.resolveSelectedSchemaAction(actions)
-        // The frontend's "abc" label is an input mode, not the selected Rime schema.
-        val enabledIndex = entries.indexOfFirst { it.second == selected }
+        val entries = fcitx.rimeSchemasCached
+        val selectedId = fcitx.inputMethodEntryCached.schemaId
+        val enabledIndex = entries.indexOfFirst { it.id == selectedId }
         return builder.setTitle(R.string.rime_schema_menu)
-            .setSettingsChoices(entries.map { it.first }.toTypedArray(), enabledIndex) { dialog, index ->
-                val actionId = entries[index].second
-                if (canSelect()) service.postFcitxJob {
+            .setSettingsChoices(entries.map { it.name }.toTypedArray(), enabledIndex) { dialog, index ->
+                val schemaId = entries[index].id
+                if (canSelect()) service.postRimeSchemaSwitch(inputSession) { session ->
                     if (withContext(Dispatchers.Main.immediate) { canSelect() }) {
-                        activateSchemaActionIfCurrent(actionId, inputSession)
+                        selectRimeSchema(schemaId, session)
                     }
                 }
                 dialog.dismiss()

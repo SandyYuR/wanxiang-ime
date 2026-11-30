@@ -7,12 +7,7 @@ package org.fcitx.fcitx5.android.core
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/**
- * API of fcitx that hides lifecycle stuffs from [Fcitx]
- *
- * Functions can be safely used in any coroutine,
- * as the underlying operation is always dispatched in fcitx thread.
- */
+/** Client API for the Rime backend. Native operations run on the engine owner. */
 interface FcitxAPI {
 
     enum class AddonDep {
@@ -28,6 +23,9 @@ interface FcitxAPI {
     /** Published only after workspace maintenance or startup, not on input events. */
     val schemeConfigurationRevision: StateFlow<Long>? get() = null
 
+    /** True during startup or maintenance until the editor can use a Rime binding again. */
+    val deploymentInputFallback: StateFlow<Boolean>? get() = null
+
     /** Synchronous invalidation prevents queued results reaching a different editor. */
     fun invalidateInputSession(): Long = 0
     val inputSession: Long get() = 0
@@ -39,6 +37,19 @@ interface FcitxAPI {
     val isReady: Boolean
 
     val inputMethodEntryCached: InputMethodEntry
+
+    /** Enabled schemes in Rime order. The selected ID is in [inputMethodEntryCached]. */
+    val rimeSchemasCached: List<RimeSchema>
+
+    suspend fun selectRimeSchema(schemaId: String, expectedInputSession: Long): Boolean
+
+    suspend fun readRimeRuntimeSettings(schemaId: String): List<RimeRuntimeSetting>
+
+    /** Save and read back the changed setting on the engine owner. */
+    suspend fun saveRimeRuntimeSetting(
+        target: RimeRuntimeSettingTarget,
+        values: List<String>,
+    ): RimeRuntimeSetting
 
     val statusAreaActionsCached: Array<Action>
 
@@ -94,14 +105,10 @@ interface FcitxAPI {
         return true
     }
 
-    suspend fun availableIme(): Array<InputMethodEntry>
     suspend fun enabledIme(): Array<InputMethodEntry>
-
-    suspend fun setEnabledIme(array: Array<String>)
 
     suspend fun toggleIme()
     suspend fun activateIme(ime: String)
-    suspend fun enumerateIme(forward: Boolean = true)
 
     suspend fun currentIme(): InputMethodEntry
 
@@ -153,12 +160,6 @@ interface FcitxAPI {
     ): Boolean {
         if (idx < 0 || candidateActionContext != expected) return false
         if (global) triggerGlobalCandidateAction(idx, actionIdx) else triggerCandidateAction(idx, actionIdx)
-        return true
-    }
-
-    suspend fun activateSchemaActionIfCurrent(id: Int, expectedInputSession: Long): Boolean {
-        if (inputSession != expectedInputSession) return false
-        activateAction(id)
         return true
     }
 

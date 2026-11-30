@@ -80,6 +80,8 @@ class DirectRimeBackend(context: Context) : InputEngine {
     private val resourceRevision = AtomicLong()
     private val schemeRevision = MutableStateFlow(0L)
     override val schemeConfigurationRevision = schemeRevision.asStateFlow()
+    private val deploymentFallback = MutableStateFlow(false)
+    override val deploymentInputFallback = deploymentFallback.asStateFlow()
     private val bindingLock = Any()
     private val keyGate = InputKeyGate()
     private data class Binding(val generation: Long, val program: String, val flags: CapabilityFlags, val needsRime: Boolean)
@@ -154,7 +156,8 @@ class DirectRimeBackend(context: Context) : InputEngine {
     private var bindingKeys = 0
     private var bindingSelections = 0
     private var pagingMode = 1
-    private var schemas = emptyList<Pair<String, String>>()
+    @Volatile private var schemas = emptyList<RimeSchema>()
+    override val rimeSchemasCached get() = if (started && !maintenance) schemas else emptyList()
     private var optionRows = emptyList<List<String>>()
     private var optionsRevision = Long.MIN_VALUE
     override val candidateActionContext get() = CandidateActionContext(inputSession, publicationState.candidateVersion)
@@ -189,6 +192,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
                     val next = epoch.incrementAndGet()
                     binding = null
                     keyGate.invalidate(next)
+                    deploymentFallback.value = true
                     next to previous
                 }
             }
@@ -196,7 +200,10 @@ class DirectRimeBackend(context: Context) : InputEngine {
                 maintenance = false
                 schemeRevision.value = resourceRevision.get()
                 keyGate.running(started)
-                engineScope.launch { requestAssetPrewarm() }
+                engineScope.launch {
+                    finishDeploymentFallback()
+                    requestAssetPrewarm()
+                }
             }
             override suspend fun onOwner(operation: () -> Unit) = this@DirectRimeBackend.onOwner(operation)
             override fun clearBinding(generation: Long) = this@DirectRimeBackend.clearBinding(generation)
@@ -261,6 +268,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
         registry = registry,
         onStarting = {
             keyGate.starting()
+            deploymentFallback.value = true
             showUnavailable("正在准备中州韵…")
         },
         initialize = {
@@ -311,6 +319,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
                     if (binding?.let { it.generation == generation && it.needsRime } == true &&
                         !hasUsableBinding(generation)
                     ) begin(generation)
+                    finishDeploymentFallback()
                 }
                 if (Build.VERSION.SDK_INT >= 34 && started) SubtypeManager.syncWith(enabledIme())
             }
@@ -319,6 +328,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
             assetPrewarmer.invalidate()
             invalidateInputSession()
             keyGate.stop()
+            deploymentFallback.value = false
         },
         finalize = {
             unregisterMemoryCallbacks()
@@ -351,7 +361,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
     private fun nativeTiming(values: LongArray = Native.operationTiming()): String =
         "core_us=${values[0] / 1000} read_commit_us=${values[1] / 1000} read_context_us=${values[2] / 1000} read_status_us=${values[3] / 1000} input_tabs_us=${values[4] / 1000} core_cpu_us=${if (values[5] < 0) -1 else values[5] / 1000} core_minflt=${values[6]} core_majflt=${values[7]} core_nvcsw=${values[8]} core_nivcsw=${values[9]} io_open_us=${values[10] / 1000} io_read_us=${values[11] / 1000} io_write_us=${values[12] / 1000} io_sync_us=${values[13] / 1000} io_stat_us=${values[14] / 1000} io_calls=${values[15]} input_priority=${interactivePriority.lastPriority}"
     private fun refreshSchemas() {
-        schemas = Native.schemaEntries().toList().chunked(2).map { it[0] to it[1] }
+        schemas = Native.schemaEntries().toList().chunked(2).map { (id, name) -> RimeSchema(id, name) }
     }
     /**
      * Password fields are a direct-input editor unless the user explicitly allows the input
@@ -374,6 +384,13 @@ class DirectRimeBackend(context: Context) : InputEngine {
 
     private fun hasUsableBinding(generation: Long): Boolean =
         snapshot?.let { it.generation == generation && bindingUsable(it) } == true
+
+    private fun finishDeploymentFallback() {
+        if (!deploymentFallback.value) return
+        synchronized(bindingLock) {
+            if (!maintenance && isReady && keyGate.canProcess()) deploymentFallback.value = false
+        }
+    }
 
     private fun begin(generation: Long) {
         if (!started || generation != inputSession) return
@@ -402,6 +419,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
             bindingSelections = 0
             val usable = bindingUsable(result)
             keyGate.resolve(generation, usable)
+            if (usable) finishDeploymentFallback()
             val publishDone = SystemClock.elapsedRealtimeNanos()
             val after = Native.sessionStats()
             // A few clocks/counters per binding remain enabled in ordinary builds. Per-key
@@ -419,6 +437,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
         if (binding?.generation != generation) prepareInputSession(generation, program, flags, true)
         if (hasUsableBinding(generation) && binding?.needsRime == true) {
             keyGate.resolve(generation, true)
+            finishDeploymentFallback()
             return@onOwner
         }
         forwardedKeys.clear()
@@ -689,13 +708,12 @@ class DirectRimeBackend(context: Context) : InputEngine {
         })?.let { it.ready && it.handled } == true
     }
 
-    override suspend fun activateSchemaActionIfCurrent(id: Int, expectedInputSession: Long): Boolean = onOwner {
-        val index = DirectRimeStatusMenu.schemaIndex(id, schemas.size)
-        if (inputSession != expectedInputSession || index == null) false
-        else {
-            demandSessionForAction()
-            act(3, value = schemas[index].first)?.ready == true
-        }
+    override suspend fun selectRimeSchema(schemaId: String, expectedInputSession: Long): Boolean = onOwner {
+        if (inputSession != expectedInputSession || !started || maintenance ||
+            schemas.none { it.id == schemaId }
+        ) return@onOwner false
+        demandSessionForAction()
+        act(3, value = schemaId)?.let { it.ready && it.handled && it.schema == schemaId } == true
     }
     override suspend fun setCandidatePagingMode(mode: Int) { onOwner { pagingMode = mode; refreshPresentation(forceCandidates = true) } }
     private fun refreshPresentation(forceCandidates: Boolean = false) {
@@ -710,9 +728,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
         target.id >= 0 &&
             performAction(4, target.id, tabContext = target.context)?.let { it.ready && it.handled } == true
 
-    override suspend fun availableIme() = arrayOf(inputMethodEntryCached)
-    override suspend fun enabledIme() = availableIme()
-    override suspend fun setEnabledIme(array: Array<String>) { require(array.contentEquals(arrayOf("rime"))) }
+    override suspend fun enabledIme() = arrayOf(inputMethodEntryCached)
     override suspend fun currentIme() = inputMethodEntryCached
     private fun demandSessionForAction() {
         if (binding?.generation == inputSession && binding?.needsRime == false && requireInputSession(inputSession))
@@ -724,7 +740,6 @@ class DirectRimeBackend(context: Context) : InputEngine {
         // This edition has one IM; a stale keyboard-us subtype must not crash the service.
         if (ime != "rime") Timber.d("Ignoring an unavailable input method subtype")
     }
-    override suspend fun enumerateIme(forward: Boolean) = toggleIme()
     override suspend fun activate(uid: Int, pkgName: String) { onOwner { activeUid = uid; program = pkgName } }
     override suspend fun deactivate(uid: Int) { onOwner { if (uid == activeUid) {
         synchronized(bindingLock) { binding = null }
@@ -767,9 +782,8 @@ class DirectRimeBackend(context: Context) : InputEngine {
             id == DirectRimeStatusMenu.SYNC_ID -> synchronize()
             else -> onOwner {
                 demandSessionForAction()
-                when (val command = DirectRimeStatusMenu.resolveOwnerCommand(id, schemas, optionRows)) {
+                when (val command = DirectRimeStatusMenu.resolveOwnerCommand(id, optionRows)) {
                     DirectRimeStatusMenu.OwnerCommand.ToggleMode -> act(6)
-                    is DirectRimeStatusMenu.OwnerCommand.SelectSchema -> act(3, value = command.schema)
                     is DirectRimeStatusMenu.OwnerCommand.SetOptions -> {
                         // New core selects a radio group in one operation.
                         val changes = if (started && !maintenance && Native.schemaSwitchSelectionAvailable())
@@ -857,6 +871,50 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override suspend fun setImConfig(key: String, config: RawConfig) { onOwner { this.config.setOptions(config); refreshPresentation() } }
     override suspend fun addons() = arrayOf(AddonInfo("rime", "Rime", "librime 直连引擎", AddonCategory.InputMethod, true, true, true, false))
     override suspend fun setAddonState(name: Array<String>, state: BooleanArray) { require(state.all { it }) { "Rime 引擎不可关闭" } }
+    override suspend fun readRimeRuntimeSettings(schemaId: String): List<RimeRuntimeSetting> = onOwner {
+        check(started && !directBootMode && !maintenance) { "输入引擎正在准备或不可用" }
+        val path = config.user.canonicalPath
+        val revision = resourceRevision.get()
+        Native.runtimeSettings(schemaId).map { row ->
+            val group = row.firstOrNull()?.takeIf { it.isNotEmpty() }
+                ?: error("Invalid runtime setting group for $schemaId")
+            decodeRuntimeSetting(RimeRuntimeSettingTarget(schemaId, group, path, revision),
+                row.asList().subList(1, row.size))
+        }
+    }
+
+    override suspend fun saveRimeRuntimeSetting(
+        target: RimeRuntimeSettingTarget,
+        values: List<String>,
+    ): RimeRuntimeSetting = onOwner {
+        check(started && !directBootMode && !maintenance) { "输入引擎不可用" }
+        check(config.user.canonicalPath == target.workspacePath &&
+            resourceRevision.get() == target.configurationRevision
+        ) { "输入方案配置已改变" }
+        check(Native.selectRuntimeSetting(target.schemaId, target.group, values.toTypedArray())) {
+            "引擎拒绝设置变更"
+        }
+        refreshPresentation()
+        readRimeRuntimeSetting(target)
+    }
+
+    private fun readRimeRuntimeSetting(target: RimeRuntimeSettingTarget): RimeRuntimeSetting =
+        decodeRuntimeSetting(target, Native.runtimeSetting(target.schemaId, target.group).asList())
+
+    private fun decodeRuntimeSetting(target: RimeRuntimeSettingTarget, runtime: List<String>): RimeRuntimeSetting {
+        check(runtime.size >= 6 && (runtime.size - 3) % 3 == 0) {
+            "Invalid runtime setting descriptor for ${target.schemaId}/${target.group}"
+        }
+        val mode = runtime[1].toIntOrNull()?.let(RimeRuntimeSettingMode.entries::getOrNull)
+            ?: error("Invalid runtime setting mode for ${target.schemaId}/${target.group}")
+        return RimeRuntimeSetting(
+            target, runtime[0], mode, runtime[2] == "1",
+            runtime.drop(3).chunked(3).map { (value, label, selected) ->
+                RimeRuntimeSettingValue(value, label, selected == "1")
+            },
+        )
+    }
+
     override suspend fun getAddonSubConfig(addon: String, path: String): RawConfig {
         if (path == "bundled-wanxiang-update") {
             val target = onOwner {
@@ -888,26 +946,6 @@ class DirectRimeBackend(context: Context) : InputEngine {
                 RawConfig(arrayOf(RawConfig("Snapshot", snapshot)))
             }
         }
-        if (path.startsWith("runtime-settings/")) {
-            return onOwner {
-                val schema = path.removePrefix("runtime-settings/")
-                check(started && !directBootMode && !maintenance) { "输入引擎正在准备或不可用" }
-                val groups = Native.runtimeSettings(schema).mapNotNull { group ->
-                    val runtime = Native.runtimeSetting(schema, group).toList()
-                    if (runtime.size < 6 || (runtime.size - 3) % 3 != 0) return@mapNotNull null
-                    RawConfig(group, arrayOf(
-                        RawConfig("Path", config.user.canonicalPath),
-                        RawConfig("Label", runtime[0]),
-                        RawConfig("Mode", runtime[1]),
-                        RawConfig("Fixed", runtime[2]),
-                        RawConfig("Values", runtime.drop(3).chunked(3).map {
-                            RawConfig(it[0], arrayOf(RawConfig("Label", it[1]), RawConfig("Selected", it[2])))
-                        }.toTypedArray())
-                    ))
-                }
-                RawConfig(groups.toTypedArray())
-            }
-        }
         return onOwner { when(path) {
             "profile-manager" -> config.directoryState()
             "restore-bundled-wanxiang" -> RawConfig(arrayOf(
@@ -924,15 +962,6 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override suspend fun setAddonSubConfig(addon: String, path: String, config: RawConfig) {
         when(path) {
             "engine-variant-switch" -> switchEngineVariant()
-            "runtime-setting" -> onOwner {
-                require(!directBootMode && started && !maintenance) { "输入引擎不可用" }
-                require(this.config.user.canonicalPath == config.findByName("Path")!!.value) { "输入方案工作目录已改变" }
-                val schema = config.findByName("Schema")!!.value
-                val group = config.findByName("Group")!!.value
-                val values = requireNotNull(config.findByName("Values")).subItems.orEmpty().map { it.value }
-                require(Native.selectRuntimeSetting(schema, group, values.toTypedArray())) { "引擎拒绝设置变更" }
-                refreshPresentation()
-            }
             "wanxiang-settings-repair" -> withContext(NonCancellable) { maintain {
                 org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
                 this@DirectRimeBackend.config.requireUpdateTarget(config.findByName("Profile")!!.value, config.findByName("Path")!!.value)

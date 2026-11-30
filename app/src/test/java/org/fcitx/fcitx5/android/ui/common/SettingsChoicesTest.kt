@@ -39,13 +39,14 @@ class SettingsChoicesTest {
         var selected = -1
         try {
             repeat(2) {
-                val popup = requireNotNull(showSettingsChoices(anchor, labels, 1) { selected = it })
+                val popup = requireNotNull(showSettingsChoices(host, labels, 1) { selected = it })
                 try {
                     shadowOf(Looper.getMainLooper()).idle()
                     val list = requireNotNull(popup.listView)
                     val adapter = list.adapter
                     assertEquals(labels.size, adapter.count)
-                    assertTrue("Short labels must not inherit the anchor width", popup.width < anchor.width)
+                    assertEquals(android.view.Gravity.CENTER, popup.window!!.attributes.gravity)
+                    assertTrue("Centered choices must have room for their content", popup.window!!.attributes.width >= 280)
                     assertEquals(0, list.firstVisiblePosition)
                     labels.forEachIndexed { index, label ->
                         val row = adapter.getView(index, null, list) as CheckedTextView
@@ -74,7 +75,7 @@ class SettingsChoicesTest {
         assertTrue("Popup anchor must be attached", anchor.isAttachedToWindow)
         try {
             val labels = List(30) { "很长的输入方案名称".repeat(8) + it }
-            val popup = requireNotNull(showSettingsChoices(anchor, labels, 29) {})
+            val popup = requireNotNull(showSettingsChoices(host, labels, 29) {})
             try {
                 shadowOf(Looper.getMainLooper()).idle()
                 val list = requireNotNull(popup.listView)
@@ -103,9 +104,14 @@ class SettingsChoicesTest {
             .setTitle("方案")
             .setSettingsChoices(labels, labels.lastIndex) { _, index -> chosen = index }
             .setPositiveButton(android.R.string.ok) { _, _ -> confirmed = chosen }
-            .setNegativeButton(android.R.string.cancel, null).show()
+            .setNegativeButton(android.R.string.cancel, null).create()
         try {
+            assertEquals(android.view.Gravity.CENTER, dialog.window!!.attributes.gravity)
+            val initialWidth = dialog.window!!.attributes.width
+            assertTrue(initialWidth > 0)
+            dialog.show()
             shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(initialWidth, dialog.window!!.attributes.width)
             val list = requireNotNull(dialog.listView)
             assertEquals(0, list.firstVisiblePosition)
             assertEquals(labels.lastIndex, list.checkedItemPosition)

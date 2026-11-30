@@ -35,7 +35,7 @@ class InputStatisticsBackendTest {
         backend = DirectRimeBackend(RuntimeEnvironment.getApplication())
         owner = ReflectionHelpers.getField(backend, "owner")
         ReflectionHelpers.setField(backend, "started", true)
-        ReflectionHelpers.setField(backend, "schemas", listOf("wanxiang" to "万象测试"))
+        ReflectionHelpers.setField(backend, "schemas", listOf(RimeSchema("wanxiang", "万象测试")))
         generation = backend.invalidateInputSession()
         backend.prepareInputSession(generation, "editor", CapabilityFlags.DefaultFlags, true)
         ReflectionHelpers.getField<InputKeyGate>(backend, "keyGate").apply { running(); resolve(generation, true) }

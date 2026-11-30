@@ -739,19 +739,34 @@ std::vector<std::string> Engine::options() {
     }
     return result;
 }
-std::vector<std::string> Engine::runtimeSettings(const std::string& schema) {
+std::vector<std::vector<std::string>> Engine::runtimeSettings(const std::string& schema) {
     owner();
+    const auto groups = runtimeSettingGroups(schema);
+    std::vector<std::vector<std::string>> result;
+    result.reserve(groups.size());
+    for (const auto& group : groups) {
+        auto row = readRuntimeSetting(schema, group);
+        row.insert(row.begin(), group);
+        result.push_back(std::move(row));
+    }
+    return result;
+}
+
+std::vector<std::string> Engine::runtimeSettingGroups(const std::string& schema) {
     std::vector<std::string> result;
 #ifdef RIME_EVO_SETTINGS
-    if (!started_ || api_->is_maintenance_mode() || deployFailed_.load() ||
-        !RIME_API_AVAILABLE(api_, get_settings) || !RIME_API_AVAILABLE(api_, free_string_list) ||
+    if (!started_ || api_->is_maintenance_mode() || deployFailed_.load())
+        throw std::runtime_error("Rime runtime settings are unavailable");
+    if (!RIME_API_AVAILABLE(api_, get_settings) || !RIME_API_AVAILABLE(api_, free_string_list) ||
         !RIME_API_AVAILABLE(api_, get_setting) || !RIME_API_AVAILABLE(api_, free_setting_values) ||
         !RIME_API_AVAILABLE(api_, get_setting_info) || !RIME_API_AVAILABLE(api_, select_setting))
         return result;
     const auto deployed = schemas();
-    if (std::find(deployed.begin(), deployed.end(), schema) == deployed.end()) return result;
+    if (std::find(deployed.begin(), deployed.end(), schema) == deployed.end())
+        throw std::runtime_error("Rime scheme is unavailable: " + schema);
     RimeStringList groups{};
-    if (!api_->get_settings(schema.c_str(), &groups)) return result;
+    if (!api_->get_settings(schema.c_str(), &groups))
+        throw std::runtime_error("Cannot read runtime settings for " + schema);
     ScopeExit cleanup([&] { api_->free_string_list(&groups); });
     for (size_t i = 0; i < groups.size; ++i) result.emplace_back(safe(groups.list[i]));
 #else
@@ -765,19 +780,30 @@ std::vector<std::string> Engine::runtimeSetting(const std::string& schema, const
 #ifdef RIME_EVO_SETTINGS
     if (!started_ || api_->is_maintenance_mode() || deployFailed_.load() ||
         !RIME_API_AVAILABLE(api_, get_setting) || !RIME_API_AVAILABLE(api_, free_setting_values) ||
-        !RIME_API_AVAILABLE(api_, get_setting_info) || !RIME_API_AVAILABLE(api_, select_setting))
-        return {};
+        !RIME_API_AVAILABLE(api_, get_setting_info))
+        throw std::runtime_error("Rime runtime settings are unavailable");
     const auto deployed = schemas();
-    if (std::find(deployed.begin(), deployed.end(), schema) == deployed.end()) return {};
+    if (std::find(deployed.begin(), deployed.end(), schema) == deployed.end())
+        throw std::runtime_error("Rime scheme is unavailable: " + schema);
+#endif
+    return readRuntimeSetting(schema, group);
+}
+
+std::vector<std::string> Engine::readRuntimeSetting(const std::string& schema, const std::string& group) {
+#ifdef RIME_EVO_SETTINGS
     char label[4096]{};
     Bool fixed = False;
-    if (!api_->get_setting_info(schema.c_str(), group.c_str(), label, sizeof(label), &fixed)) return {};
+    const std::string name = schema + "/" + group;
+    if (!api_->get_setting_info(schema.c_str(), group.c_str(), label, sizeof(label), &fixed))
+        throw std::runtime_error("Cannot read runtime setting metadata for " + name);
     RimeSettingMode mode{};
     RimeSettingValue* values = nullptr;
     size_t count = 0;
-    if (!api_->get_setting(session_, schema.c_str(), group.c_str(), &mode, &values, &count)) return {};
+    if (!api_->get_setting(session_, schema.c_str(), group.c_str(), &mode, &values, &count))
+        throw std::runtime_error("Cannot read runtime setting values for " + name);
     ScopeExit cleanup([&] { api_->free_setting_values(values, count); });
-    if (!count || mode < kRimeSettingBoolean || mode > kRimeSettingMultiple) return {};
+    if (!values || !count || mode < kRimeSettingBoolean || mode > kRimeSettingMultiple)
+        throw std::runtime_error("Invalid runtime setting descriptor for " + name);
     std::vector<std::string> result{label, std::to_string(static_cast<int>(mode)), fixed ? "1" : "0"};
     for (size_t i = 0; i < count; ++i) {
         const auto& item = values[i];

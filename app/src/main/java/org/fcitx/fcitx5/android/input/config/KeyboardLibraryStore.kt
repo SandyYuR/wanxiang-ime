@@ -51,12 +51,15 @@ internal object KeyboardLibraryStore {
             val layout = requireNotNull(read().layouts[layoutId])
             require(layout.role == KeyboardRole.CHINESE || layout.role == KeyboardRole.ENGLISH)
         }
-        val next = bindings().toMutableMap()
+        val previous = bindings()
+        val next = previous.toMutableMap()
         if (layoutId == null) next.remove(schemaId) else next[schemaId] = layoutId
+        if (next == previous) return
         val raw = codec.encodeToString(next.toSortedMap())
         AppPrefs.getInstance().keyboard.schemaKeyboardBindings.setValue(raw)
         bindingSource = raw
         bindingCache = next.toMap()
+        ConfigProviders.notifyKeyboardLibraryChanged()
     }
 
     internal data class Projection(

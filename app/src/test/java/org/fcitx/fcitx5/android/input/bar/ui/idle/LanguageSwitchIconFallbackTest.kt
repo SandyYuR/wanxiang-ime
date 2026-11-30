@@ -18,13 +18,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/**
- * 工具栏语言切换按钮的图标槽位回退顺序：ASCII 专用槽位 → 中文态槽位 → 内置图标。
- *
- * ASCII 专用槽位是按钮定义里的常量，永远非空；只配了中文态槽位的主题切到 ASCII 时必须
- * 沿用那个槽位，而不是掉回内置图标。这里用文字图标断言，因为文字与内置图标在按钮上
- * 是互斥的两种显示方式（文字可见 = 用了主题内容，图片可见 = 用了内置资源）。
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35], application = FcitxApplication::class,
     shadows = [EditorApplicationShadow::class])
@@ -34,17 +27,15 @@ class LanguageSwitchIconFallbackTest {
     private fun withIconTheme(icons: Map<String, String>, block: () -> Unit) {
         val previous = IconThemeManager.activeTheme
         try {
-            IconThemeManager.activeTheme = IconTheme(name = "language switch fallback", icons = icons)
+            IconThemeManager.activeTheme = IconTheme(name = "schema-cycle globe", icons = icons)
             block()
         } finally {
             IconThemeManager.activeTheme = previous
         }
     }
 
-    private fun languageButton(): ToolButton {
-        val ui = ButtonsBarUi(
-            context, ThemePreset.PixelLight, listOf(ConfigurableButton("language_switch"))
-        )
+    private fun languageButton(config: ConfigurableButton = ConfigurableButton("language_switch")): ToolButton {
+        val ui = ButtonsBarUi(context, ThemePreset.PixelLight, listOf(config))
         return ui.root.allViews.filterIsInstance<ToolButton>().first { it.tag == "language_switch" }
     }
 
@@ -61,71 +52,27 @@ class LanguageSwitchIconFallbackTest {
     }
 
     @Test
-    fun asciiModeFallsBackToThePrimarySlot() = withIconTheme(
-        mapOf("toolbar.language_switch" to "中")
-    ) {
-        val ui = ButtonsBarUi(
-            context, ThemePreset.PixelLight, listOf(ConfigurableButton("language_switch"))
+    fun schemaCycleAlwaysUsesThePrimaryGlobeSlot() = withIconTheme(
+        mapOf(
+            "toolbar.language_switch" to "地球",
+            "toolbar.language_switch_ascii" to "En"
         )
-        val button = ui.root.allViews.filterIsInstance<ToolButton>()
-            .first { it.tag == "language_switch" }
-        assertShowsText(button, "中")
-        ui.setAsciiMode(true)
-        assertShowsText(button, "中")
+    ) {
+        assertShowsText(languageButton(), "地球")
     }
 
     @Test
-    fun asciiModePrefersTheAsciiSlot() = withIconTheme(
-        mapOf("toolbar.language_switch" to "中", "toolbar.language_switch_ascii" to "En")
-    ) {
-        val ui = ButtonsBarUi(
-            context, ThemePreset.PixelLight, listOf(ConfigurableButton("language_switch"))
-        )
-        val button = ui.root.allViews.filterIsInstance<ToolButton>()
-            .first { it.tag == "language_switch" }
-        assertShowsText(button, "中")
-        ui.setAsciiMode(true)
-        assertShowsText(button, "En")
-    }
-
-    @Test
-    fun asciiOnlySlotIsUsedInAsciiMode() = withIconTheme(
+    fun legacyAsciiThemeSlotIsIgnored() = withIconTheme(
         mapOf("toolbar.language_switch_ascii" to "En")
     ) {
-        val ui = ButtonsBarUi(
-            context, ThemePreset.PixelLight, listOf(ConfigurableButton("language_switch"))
-        )
-        val button = ui.root.allViews.filterIsInstance<ToolButton>()
-            .first { it.tag == "language_switch" }
-        assertShowsBuiltInIcon(button)
-        ui.setAsciiMode(true)
-        assertShowsText(button, "En")
+        assertShowsBuiltInIcon(languageButton())
     }
 
     @Test
-    fun themeWithoutLanguageSlotsKeepsTheBuiltInIcon() = withIconTheme(emptyMap()) {
-        val ui = ButtonsBarUi(
-            context, ThemePreset.PixelLight, listOf(ConfigurableButton("language_switch"))
+    fun legacyAsciiCustomIconIsPreservedButNotDisplayed() = withIconTheme(emptyMap()) {
+        val button = languageButton(
+            ConfigurableButton("language_switch", iconAscii = "ic_baseline_undo_24")
         )
-        val button = ui.root.allViews.filterIsInstance<ToolButton>()
-            .first { it.tag == "language_switch" }
         assertShowsBuiltInIcon(button)
-        ui.setAsciiMode(true)
-        assertShowsBuiltInIcon(button)
-    }
-
-    @Test
-    fun otherButtonsIgnoreTheAsciiState() = withIconTheme(
-        mapOf("toolbar.language_switch" to "中")
-    ) {
-        val ui = ButtonsBarUi(
-            context, ThemePreset.PixelLight,
-            listOf(ConfigurableButton("language_switch"), ConfigurableButton("undo"))
-        )
-        val undo = ui.root.allViews.filterIsInstance<ToolButton>().first { it.tag == "undo" }
-        val before = undo.image.drawable
-        ui.setAsciiMode(true)
-        assertEquals(View.VISIBLE, undo.image.visibility)
-        assertEquals(before, undo.image.drawable)
     }
 }

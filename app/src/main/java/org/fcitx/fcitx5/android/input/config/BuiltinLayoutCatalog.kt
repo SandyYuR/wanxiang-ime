@@ -12,6 +12,19 @@ internal object BuiltinLayoutCatalog {
     const val CHINESE_ID = "builtin-zh-26"
     const val ENGLISH_ID = "builtin-en-26"
     const val NUMBER_ID = "builtin-number"
+    val DEFAULT_CHINESE_SCHEMA_IDS = listOf(
+        "wanxiang_9key",
+        "wanxiang_14key",
+        "wanxiang_17key",
+        "wanxiang_18key"
+    )
+
+    fun schemaIdsForPreparation(bindings: Map<String, String>, currentSchemaId: String?): List<String> =
+        buildList {
+            addAll(DEFAULT_CHINESE_SCHEMA_IDS)
+            addAll(bindings.keys)
+            currentSchemaId?.let(::add)
+        }.filter { it.isNotBlank() }.distinct()
 
     fun create(root: JsonObject): KeyboardLayoutCatalog? {
         val source = root["default"] as? JsonObject ?: return null

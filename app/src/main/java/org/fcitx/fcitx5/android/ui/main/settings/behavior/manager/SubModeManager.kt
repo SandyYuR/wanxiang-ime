@@ -5,19 +5,11 @@
 package org.fcitx.fcitx5.android.ui.main.settings.behavior.manager
 
 import kotlinx.serialization.json.JsonObject
-import org.fcitx.fcitx5.android.core.Action
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 
-/**
- * SubMode manager for handling keyboard layout submode-related logic.
- *
- * Features:
- * - Extract submode labels from layout data
- * - Extract submode labels from Fcitx status area menu
- * - Resolve current input method state and available submode list
- */
+/** Resolves stored layout labels against enabled Rime scheme IDs. */
 class SubModeManager(
     private val fcitxConnection: FcitxConnection,
     private val allImesFromJson: Array<InputMethodEntry>,
@@ -40,20 +32,6 @@ class SubModeManager(
         resolveSelectorLabel(label, availableLabels, nameToIdMap)
 
     companion object {
-        /** Direct Rime 的方案 ID 在 name 中，longText 通常与显示名称相同。 */
-        internal fun resolveSchemaNameToIdMap(actions: Array<Action>, currentLabel: String): Map<String, String> {
-            val menu = SubModeMenuResolver.pickSchemeMenu(actions, currentLabel)
-                ?.let { SubModeMenuResolver.takeItemsBeforeSeparator(it) }
-                ?.drop(1)
-                ?: return emptyMap()
-            return menu.mapNotNull { item ->
-                val label = SubModeMenuResolver.toMenuLabel(item) ?: return@mapNotNull null
-                val id = item.name.trim().ifEmpty { item.longText.trim() }
-                    .takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                label to id
-            }.toMap()
-        }
-
         /** 已按 ID 配置的子布局只列其实际键，不能再添加一个指向同一份配置的方案名。 */
         internal fun mergeSubModeLabels(
             schemaLabels: List<String>,
@@ -75,33 +53,6 @@ class SubModeManager(
             val normalized = label?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             return nameToIdMap[normalized]?.takeIf { it in availableLabels }
                 ?: normalized.takeIf { it in availableLabels }
-        }
-
-        /**
-         * 把 selector 语义暴露给运行时：从状态区动作解析方案菜单。
-         *
-         * 与布局编辑器共用同一个解析（状态区方案菜单 → 分隔符之前的条目 → 去掉首位
-         * 西文伪条目），返回方案条目（显示名 → 动作 id），无菜单时为空。
-         *
-         * @see RimeSchemaMenuDialog
-         */
-        fun resolveSchemaMenuEntries(actions: Array<Action>): List<Pair<String, Int>> =
-            resolveSchemaMenuActions(actions).map { it.shortText.trim() to it.id }
-
-        /** Schema selection remains meaningful when the frontend displays Latin/password mode. */
-        fun resolveSelectedSchemaAction(actions: Array<Action>): Int? =
-            resolveSchemaMenuActions(actions).firstOrNull { it.isChecked }?.id
-
-        private fun resolveSchemaMenuActions(actions: Array<Action>): List<Action> {
-            val currentLabels = actions.mapNotNull { SubModeMenuResolver.toMenuLabel(it) }
-            for (currentLabel in currentLabels) {
-                val picked = SubModeMenuResolver.pickSchemeMenu(actions, currentLabel) ?: continue
-                val result = SubModeMenuResolver.takeItemsBeforeSeparator(picked)
-                    .drop(1)
-                    .filter { it.shortText.isNotBlank() }
-                if (result.isNotEmpty()) return result
-            }
-            return emptyList()
         }
 
         /**
@@ -209,9 +160,9 @@ class SubModeManager(
      * @param layoutLabels Submode labels from layout
      * @return SubMode state
      */
-    fun resolveSubModeState(layoutName: String, layoutLabels: List<String>): SubModeState {
-        val (currentIme, fcitxLabels) = fetchCurrentImeAndSubModeLabels(layoutName)
-        val labels = mergeSubModeLabels(fcitxLabels, layoutLabels, nameToIdMap)
+    fun resolveSubModeState(layoutLabels: List<String>): SubModeState {
+        val (currentIme, schemaLabels) = fetchCurrentImeAndSubModeLabels()
+        val labels = mergeSubModeLabels(schemaLabels, layoutLabels, nameToIdMap)
         return SubModeState(currentIme, labels)
     }
 
@@ -231,190 +182,21 @@ class SubModeManager(
             displayName.contains("rime", ignoreCase = true)
     }
 
-    /**
-     * Fetch current input method entry and submode labels
-     *
-     * @param layoutName Layout name
-     * @return Pair(Current input method entry, submode labels list)
-     */
-    internal fun fetchCurrentImeAndSubModeLabels(layoutName: String): Pair<InputMethodEntry?, List<String>> {
+    internal fun fetchCurrentImeAndSubModeLabels(): Pair<InputMethodEntry?, List<String>> {
         return runCatching {
             fcitxConnection.runImmediately {
-                val targetImeUniqueName = resolveTargetImeUniqueName(layoutName)
-
-                if (targetImeUniqueName != null) {
-                    runCatching { activateIme(targetImeUniqueName) }.onFailure { e ->
-                        android.util.Log.w("SubModeManager", "Failed to activate IME: $targetImeUniqueName", e)
-                    }
-                }
-
-                val ime = runCatching { currentIme() }.getOrElse { 
-                    android.util.Log.w("SubModeManager", "Failed to get current IME, using cached")
-                    inputMethodEntryCached 
-                }
+                val ime = inputMethodEntryCached
+                val schemas = rimeSchemasCached
+                nameToIdMap = schemas.associate { it.name.trim().ifEmpty { it.id } to it.id }
                 val currentLabel = ime.subMode.label.ifEmpty { ime.subMode.name }.trim()
-                
-                var actions = runCatching { 
-                    statusArea() 
-                }.onFailure { e ->
-                    android.util.Log.w("SubModeManager", "Failed to get status area, using cached", e)
-                }.getOrNull() ?: statusAreaActionsCached
-
-                var fromStatusMenu = extractLabelsFromStatusArea(actions, currentLabel)
-
-                if (fromStatusMenu.isEmpty() && targetImeUniqueName != null) {
-                    android.util.Log.d("SubModeManager", "First attempt returned empty, retrying IME activation")
-                    runCatching { activateIme(targetImeUniqueName) }.onFailure { e ->
-                        android.util.Log.w("SubModeManager", "Failed to activate IME on retry: $targetImeUniqueName", e)
-                    }
-                    actions = runCatching { 
-                        statusArea() 
-                    }.onFailure { e ->
-                        android.util.Log.w("SubModeManager", "Failed to get status area on retry", e)
-                    }.getOrNull() ?: statusAreaActionsCached
-                    fromStatusMenu = extractLabelsFromStatusArea(actions, currentLabel)
-                }
-
-                if (fromStatusMenu.isEmpty()) {
-                    android.util.Log.d("SubModeManager", "Second attempt returned empty, trying focusOutIn")
-                    runCatching { focusOutIn() }.onFailure { e ->
-                        android.util.Log.w("SubModeManager", "Failed to execute focusOutIn", e)
-                    }
-                    actions = runCatching { 
-                        statusArea() 
-                    }.onFailure { e ->
-                        android.util.Log.w("SubModeManager", "Failed to get status area after focusOutIn", e)
-                    }.getOrNull() ?: statusAreaActionsCached
-                    fromStatusMenu = extractLabelsFromStatusArea(actions, currentLabel)
-                }
-
-                nameToIdMap = resolveSchemaNameToIdMap(actions, currentLabel)
-
-                val baseLabels = when {
-                    fromStatusMenu.isNotEmpty() -> fromStatusMenu
-                    else -> {
-                        android.util.Log.d("SubModeManager", "No submode labels found for layout: $layoutName")
-                        emptyList()
-                    }
-                }
-
-                val labels = baseLabels.toMutableList().apply {
-                    if (currentLabel.isNotEmpty() && currentLabel !in this) add(0, currentLabel)
-                }.distinct()
-
+                val labels = schemas.map { it.name.trim().ifEmpty { it.id } }.toMutableList()
+                if (currentLabel.isNotEmpty() && currentLabel !in labels) labels.add(0, currentLabel)
                 ime to labels
             }
-        }.onFailure { e ->
-            android.util.Log.e("SubModeManager", "Failed to fetch current IME and submode labels for layout: $layoutName", e)
         }.getOrElse {
+            android.util.Log.w("SubModeManager", "Failed to read active Rime layouts", it)
+            nameToIdMap = emptyMap()
             null to emptyList()
         }
-    }
-
-    /**
-     * Resolve target IME unique name
-     *
-     * @param layoutName Layout name
-     * @return Target IME unique name
-     */
-    private fun resolveTargetImeUniqueName(layoutName: String): String? {
-        return layoutName
-            .let { layout ->
-                allImesFromJson.firstOrNull {
-                    it.uniqueName == layout || it.displayName == layout
-                }?.uniqueName
-            }
-            ?.takeIf { it.isNotBlank() }
-    }
-
-    /**
-     * Extract submode labels from status area menu
-     *
-     * @param actions Status area actions list
-     * @param currentLabel Current submode label
-     * @return Submode labels list
-     */
-    private fun extractLabelsFromStatusArea(
-        actions: Array<Action>,
-        currentLabel: String
-    ): List<String> {
-        return SubModeMenuResolver.extractLabels(actions, currentLabel)
-    }
-
-    /**
-     * SubMode menu resolver
-     */
-    private object SubModeMenuResolver {
-        /**
-         * Extract submode labels from status area actions
-         *
-         * @param actions Status area actions list
-         * @param currentLabel Current submode label
-         * @return Submode labels list
-         */
-        fun extractLabels(
-            actions: Array<Action>,
-            currentLabel: String
-        ): List<String> {
-            return pickSchemeMenu(actions, currentLabel)
-                ?.let { takeItemsBeforeSeparator(it) }
-                ?.drop(1) // The first scheme menu item is a pseudo entry (e.g. English mode), exclude by position.
-                ?.mapNotNull { toMenuLabel(it) }
-                .orEmpty()
-        }
-
-        /**
-         * Pick scheme menu
-         *
-         * @param actions Status area actions list
-         * @param currentLabel Current submode label
-         * @return Scheme menu list
-         */
-        internal fun pickSchemeMenu(
-            actions: Array<Action>,
-            currentLabel: String
-        ): List<Action>? {
-            val topMenus = actions.mapNotNull { action ->
-                action.menu?.toList()?.takeIf { it.isNotEmpty() }
-            }
-            if (topMenus.isEmpty()) return null
-
-            val byCurrentLabel = topMenus.firstOrNull { menu ->
-                menu.any { toMenuLabel(it) == currentLabel }
-            }
-            if (byCurrentLabel != null) return byCurrentLabel
-
-            val withSeparator = topMenus.firstOrNull { menu ->
-                val schemePart = takeItemsBeforeSeparator(menu)
-                schemePart.size >= 2
-            }
-            if (withSeparator != null) return withSeparator
-
-            return topMenus.firstOrNull()
-        }
-
-        /**
-         * Take items before separator
-         *
-         * @param items Actions list
-         * @return Items before separator
-         */
-        internal fun takeItemsBeforeSeparator(
-            items: List<Action>
-        ): List<Action> {
-            val separatorIndex = items.indexOfFirst { it.isSeparator }
-            val head = if (separatorIndex >= 0) items.subList(0, separatorIndex) else items
-            return head.filterNot { it.isSeparator }
-        }
-
-        /**
-         * Convert to menu label
-         *
-         * @param action Action
-         * @return Menu label
-         */
-        internal fun toMenuLabel(action: Action): String? =
-            action.shortText.ifEmpty { action.longText }.ifEmpty { action.name }.trim().takeIf { it.isNotEmpty() }
-
     }
 }

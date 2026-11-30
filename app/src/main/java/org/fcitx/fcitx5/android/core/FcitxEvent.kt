@@ -148,8 +148,10 @@ sealed class FcitxEvent<T>(open val data: T) {
         )
     }
 
-    data class IMChangeEvent(override val data: InputMethodEntry) :
-        FcitxEvent<InputMethodEntry>(data) {
+    data class IMChangeEvent(
+        override val data: InputMethodEntry,
+        val schemaChanged: Boolean = false
+    ) : FcitxEvent<InputMethodEntry>(data) {
         override val eventType: EventType
             get() = EventType.Change
     }

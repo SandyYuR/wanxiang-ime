@@ -28,7 +28,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.widget.ListPopupWindow
+import androidx.appcompat.app.AlertDialog
 import org.fcitx.fcitx5.android.ui.common.SettingsUiActivity
 import org.fcitx.fcitx5.android.ui.common.showSettingsChoices
 import com.google.android.material.appbar.MaterialToolbar as Toolbar
@@ -156,7 +156,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
         }
     }
 
-    private var addButtonPopup: ListPopupWindow? = null
+    private var addButtonPopup: AlertDialog? = null
     private val provider: ConfigProvider = ConfigProviders.provider
     private val theme: Theme by lazy { ThemeManager.activeTheme }
 
@@ -243,13 +243,11 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
         }.onFailure { android.util.Log.w(TAG, "Failed to save draft buttons config", it) }
         outState.putString(STATE_PENDING_MACRO_BUTTON_ID, pendingMacroButtonId)
         outState.putString(STATE_PENDING_ICON_BUTTON_ID, pendingIconButtonId)
-        outState.putString(STATE_PENDING_ICON_ASCII_BUTTON_ID, pendingIconAsciiButtonId)
     }
 
     private fun restoreDraft(state: Bundle) {
         pendingMacroButtonId = state.getString(STATE_PENDING_MACRO_BUTTON_ID)
         pendingIconButtonId = state.getString(STATE_PENDING_ICON_BUTTON_ID)
-        pendingIconAsciiButtonId = state.getString(STATE_PENDING_ICON_ASCII_BUTTON_ID)
         val json = state.getString(STATE_DRAFT_CONFIG) ?: return
         val draft = runCatching { configJson.decodeFromString<ButtonsLayoutConfig>(json) }
             .onFailure { android.util.Log.w(TAG, "Failed to restore draft buttons config", it) }
@@ -692,14 +690,6 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
     /** Button id whose icon is being picked; survives recreation via onSaveInstanceState. */
     private var pendingIconButtonId: String? = null
 
-    /**
-     * Button id whose ASCII-mode icon is being picked (language switch only).
-     *
-     * Kept apart from [pendingIconButtonId] so a pick that arrives after the host was recreated
-     * still lands on the right one of the two icons.
-     */
-    private var pendingIconAsciiButtonId: String? = null
-
     // File picker for custom icon
     private var pendingIconCallback: ((String?) -> Unit)? = null
     private val iconPickerLauncher = registerForActivityResult(
@@ -740,12 +730,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                 } else {
                     // Dialog is gone (host recreated): apply straight to the item list so the
                     // pick is not silently discarded.
-                    val asciiButtonId = pendingIconAsciiButtonId
-                    if (asciiButtonId != null) {
-                        applyIconToButton(asciiButtonId, value, ascii = true)
-                    } else {
-                        pendingIconButtonId?.let { applyIconToButton(it, value) }
-                    }
+                    pendingIconButtonId?.let { applyIconToButton(it, value) }
                 }
             } catch (_: Exception) {
                 pendingIconCallback?.invoke(null)
@@ -754,22 +739,16 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
             pendingIconCallback?.invoke(null)
         }
         pendingIconButtonId = null
-        pendingIconAsciiButtonId = null
     }
 
     /**
      * Apply a picked icon path directly to [items]; see [applyMacroResultToButton].
-     *
-     * [ascii] selects the language switch button's ASCII-mode icon instead of its main icon.
      */
-    private fun applyIconToButton(buttonId: String, iconValue: String, ascii: Boolean = false) {
+    private fun applyIconToButton(buttonId: String, iconValue: String) {
         val index = items.indexOfFirst { it is ListItem.ButtonItem && it.button.id == buttonId }
         if (index < 0) return
         val current = items[index] as? ListItem.ButtonItem ?: return
-        val button = current.button
-        items[index] = current.copy(
-            button = if (ascii) button.copy(iconAscii = iconValue) else button.copy(icon = iconValue)
-        )
+        items[index] = current.copy(button = current.button.copy(icon = iconValue))
         adapter?.notifyItemChanged(index)
         updateSaveButtonState()
     }
@@ -960,8 +939,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                 // Remember which button this is for, so the picked icon can still be applied
                 // if this Activity is recreated while the document picker is in front.
                 pendingIconButtonId = button.id
-                pendingIconAsciiButtonId = null
-                iconPickerLauncher.launch(ICON_PICKER_MIME_TYPES)
+                        iconPickerLauncher.launch(ICON_PICKER_MIME_TYPES)
             }
         }
         val clearIconBtn = MaterialButton(this).apply {
@@ -984,58 +962,6 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
             setPadding(dp(8), dp(2), 0, 0)
         }
         dialogView.addView(iconPathText)
-
-        // 语言切换按钮的 ASCII mode 图标：中文态用上面那套，这里单独配一个。
-        // 留空时 ASCII mode 沿用中文态的图标，只配了一个图标的用户切换后也不会掉回内置图标。
-        var asciiIconPath = button.iconAscii
-        if (button.id == LANGUAGE_SWITCH_ID) {
-            dialogView.addView(TextView(this).apply {
-                text = getString(R.string.edit_button_icon_ascii)
-                textSize = 12f
-                setTextColor(settingsColor(android.R.attr.textColorPrimary))
-                setPadding(0, dp(8), 0, 0)
-            })
-            lateinit var asciiPathText: TextView
-            val asciiBtnRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
-            val pickAsciiIconBtn = MaterialButton(this).apply {
-                text = getString(R.string.edit_button_pick_icon)
-                textSize = 12f
-                layoutParams = LinearLayout.LayoutParams(0, wrapContent).apply { weight = 1f; topMargin = dp(4) }
-                setOnClickListener {
-                    pendingIconCallback = { path ->
-                        if (path != null) {
-                            asciiIconPath = path
-                            asciiPathText.text = path.removePrefix("file:").takeLast(30)
-                        }
-                    }
-                    pendingIconButtonId = null
-                    pendingIconAsciiButtonId = button.id
-                    iconPickerLauncher.launch(ICON_PICKER_MIME_TYPES)
-                }
-            }
-            val clearAsciiIconBtn = MaterialButton(this).apply {
-                text = "✕"
-                textSize = 12f
-                layoutParams = LinearLayout.LayoutParams(wrapContent, wrapContent).apply { marginStart = dp(4); topMargin = dp(4) }
-                setOnClickListener {
-                    asciiIconPath = null
-                    asciiPathText.text = getString(R.string.edit_button_no_custom_icon)
-                }
-            }
-            asciiBtnRow.addView(pickAsciiIconBtn)
-            asciiBtnRow.addView(clearAsciiIconBtn)
-            dialogView.addView(asciiBtnRow)
-            asciiPathText = TextView(this).apply {
-                text = asciiIconPath?.removePrefix("file:")?.takeLast(30)
-                    ?: getString(R.string.edit_button_no_custom_icon)
-                textSize = 11f
-                setTextColor(settingsColor(android.R.attr.textColorSecondary))
-                setPadding(dp(8), dp(2), 0, 0)
-            }
-            dialogView.addView(asciiPathText)
-        }
 
         // Edit Macro Steps button
         if (!fixedIdentity) {
@@ -1122,7 +1048,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                 val updatedButton = ConfigurableButton(
                     id = newId,
                     icon = iconPath,
-                    iconAscii = asciiIconPath,
+                    iconAscii = button.iconAscii,
                     label = customLabel,
                     text = customText,
                     macroSteps = currentSteps
@@ -1339,7 +1265,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                         val labels = availableDefs.map { getString(it.labelRes) } +
                             getString(R.string.edit_button_new_custom)
                         addButtonPopup?.dismiss()
-                        addButtonPopup = showSettingsChoices(holder.ui.root, labels, selected = -1) { index ->
+                        addButtonPopup = showSettingsChoices(this@ButtonsCustomizerActivity, labels, selected = -1) { index ->
                             val targetSection = if (isKawaiiBar) Section.KawaiiBar else Section.StatusArea
                             if (index == availableDefs.size) {
                                 val customId = generateCustomButtonId()
@@ -1587,7 +1513,4 @@ private const val TAG = "ButtonsCustomizer"
 private const val STATE_DRAFT_CONFIG = "draft_buttons_config"
 private const val STATE_PENDING_MACRO_BUTTON_ID = "pending_macro_button_id"
 private const val STATE_PENDING_ICON_BUTTON_ID = "pending_icon_button_id"
-private const val STATE_PENDING_ICON_ASCII_BUTTON_ID = "pending_icon_ascii_button_id"
 
-/** 语言切换按钮的 id：只有它的第二个状态（ASCII mode）有独立图标。 */
-private const val LANGUAGE_SWITCH_ID = "language_switch"

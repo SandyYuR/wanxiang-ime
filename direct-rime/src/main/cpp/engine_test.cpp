@@ -49,7 +49,7 @@ struct Fake {
     std::vector<std::string> saveOptions{"ascii_punct", "s2t"};
     std::map<std::string, bool> savedOptions;
     std::map<std::string, bool> inputTypeOptions;
-    int userConfigOpens = 0;
+    int userConfigOpens = 0, schemaListReads = 0;
     int keys = 0, mask = 0, created = 0, destroyed = 0, freedCommit = 0;
     int setups = 0, initialized = 0, finalized = 0, selected = -1, freedTabs = 0, freedCodes = 0;
     int logLevel = -1;
@@ -200,6 +200,7 @@ RimeApi api() {
         f.savedOptions[key] = value; return true;
     };
     a.get_schema_list = [](RimeSchemaList* list) -> Bool {
+        ++f.schemaListReads;
         static std::vector<std::string> ids, names;
         static std::vector<RimeSchemaListItem> items;
         ids.clear(); names.clear(); items.clear();
@@ -981,7 +982,13 @@ void testRuntimeSettings() {
     f = {};
     f.inputOptions = {{"zrm", ""}, {"pinyin", ""}};
     auto a = api(); Engine engine(&a); engine.start("shared", "user");
-    CHECK((engine.runtimeSettings("test") == std::vector<std::string>{"input_types", "fuzzy"}));
+    const int schemaReads = f.schemaListReads;
+    const auto settings = engine.runtimeSettings("test");
+    CHECK(f.schemaListReads == schemaReads + 1);
+    CHECK(settings.size() == 2);
+    CHECK((settings[0] == std::vector<std::string>{
+        "input_types", "input_types", "1", "0", "zrm", "zrm", "1", "pinyin", "pinyin", "0"}));
+    CHECK(settings[1].front() == "fuzzy");
     CHECK((engine.runtimeSetting("test", "input_types") ==
            std::vector<std::string>{"input_types", "1", "0", "zrm", "zrm", "1", "pinyin", "pinyin", "0"}));
     CHECK(engine.selectRuntimeSetting("test", "input_types", {"pinyin"}));
@@ -995,6 +1002,29 @@ void testRuntimeSettings() {
     CHECK(engine.runtimeSetting("test", "fuzzy").back() == "0");
     CHECK(f.created == 0);
     CHECK(f.userConfigOpens == 0);
+
+    // A successful list with no settings is different from a failed read.
+    const auto getSettings = a.get_settings;
+    a.get_settings = [](const char*, RimeStringList* groups) -> Bool {
+        *groups = {};
+        return true;
+    };
+    CHECK(engine.runtimeSettings("test").empty());
+    a.get_settings = [](const char*, RimeStringList*) -> Bool { return false; };
+    bool listFailed = false;
+    try { engine.runtimeSettings("test"); }
+    catch (const std::runtime_error&) { listFailed = true; }
+    CHECK(listFailed);
+    a.get_settings = getSettings;
+    CHECK(engine.runtimeSettings("test").size() == 2);
+
+    f.inputOptions.clear();
+    bool valuesFailed = false;
+    try { engine.runtimeSetting("test", "input_types"); }
+    catch (const std::runtime_error&) { valuesFailed = true; }
+    CHECK(valuesFailed);
+    f.inputOptions = {{"pinyin", ""}};
+    CHECK(engine.runtimeSetting("test", "input_types").back() == "1");
     engine.stop();
 #endif
 }

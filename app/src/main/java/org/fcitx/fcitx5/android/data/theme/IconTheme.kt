@@ -57,8 +57,6 @@ data class IconTheme(
             "keys.return.previous",
             "keys.return.done",
             "keys.language",
-            // 语言键在 ASCII mode 下的图标：与上面中文态槽位成对，主题可分别覆盖。
-            "keys.language_ascii",
             "keys.space",
             // 逗号/句号键在部分布局里由 iconSlot 指定绘制图标；没有这两个槽位时主题
             // 作者在编辑器里找不到入口，只能手写 JSON。
@@ -135,7 +133,6 @@ data class IconTheme(
             "toolbar.more",
             "toolbar.language_switch",
             // 语言切换按钮在 ASCII mode 下的图标：与上面中文态槽位成对，主题可分别覆盖。
-            "toolbar.language_switch_ascii",
             "toolbar.theme",
             // 日夜主题切换与随机主题是两枚不同的按钮，槽位也不能共用一个。
             "toolbar.theme_toggle",

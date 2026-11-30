@@ -60,6 +60,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -73,12 +74,14 @@ import org.fcitx.fcitx5.android.core.FcitxKeyMapping
 import org.fcitx.fcitx5.android.core.FormattedText
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.core.InputStatisticsSource
+import org.fcitx.fcitx5.android.core.Key
 import org.fcitx.fcitx5.android.core.KeyState
 import org.fcitx.fcitx5.android.core.KeyStates
 import org.fcitx.fcitx5.android.core.KeySym
 import org.fcitx.fcitx5.android.core.ScancodeMapping
 import org.fcitx.fcitx5.android.core.SubtypeManager
 import org.fcitx.fcitx5.android.core.TextFormatFlag
+import org.fcitx.fcitx5.android.core.editorUnicode
 import org.fcitx.fcitx5.android.common.ipc.VoiceInputIpc
 import org.fcitx.fcitx5.android.clipboardsync.MainService
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
@@ -181,13 +184,15 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private var inputBindingGeneration = 0
     private var inputSessionGeneration = 0
     internal val editorSession = EditorSessionTracker()
+    private var deploymentInputState: StateFlow<Boolean>? = null
+    internal var deploymentInputActive = false
+        private set
+    private val deploymentHardwareKeys = mutableMapOf<Pair<Int, Int>, EditorSessionTracker.Token>()
     private var statisticsStore: InputStats? = null
     private var statisticsSourceStore: InputStats? = null
     private var statisticsSourceCache: InputStatisticsSource? = null
     private var lastStatisticsLayout: Pair<String, StatsLayout>? = null
     private var lastStatisticsLayoutEpoch = -1L
-    private var statisticsSchemaActions: Array<org.fcitx.fcitx5.android.core.Action>? = null
-    private var statisticsSchema: Pair<String, String>? = null
     internal val macroInput = org.fcitx.fcitx5.android.input.keyboard.MacroInputController {
         Timber.w(it, "Failed to release a macro key")
     }
@@ -574,6 +579,19 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     fun postFcitxJob(block: suspend FcitxAPI.() -> Unit): Job = postFcitxJob("operation", block = block)
 
+    internal fun postRimeSchemaSwitch(
+        inputSession: Long = FcitxDaemon.currentInputSession,
+        switch: suspend FcitxAPI.(Long) -> Unit
+    ) {
+        if (FcitxDaemon.currentInputSession != inputSession) return
+        val request = TextKeyboard.markSchemaSwitchPending(inputSession)
+        postFcitxJob("rime-schema-switch") {
+            if (this.inputSession == inputSession) switch(inputSession)
+        }.invokeOnCompletion {
+            TextKeyboard.finishSchemaSwitch(request)
+        }
+    }
+
     private val rimeMaintenanceJobs = mutableMapOf<String, Job>()
 
     internal fun requestRimeRedeploy() = requestRimeMaintenance("rime-redeploy", R.string.done) {
@@ -610,14 +628,16 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
     }
 
-    /** Capture at the time of the key, before either the service or native owner queues it. */
-    private fun postFcitxKeyJob(category: String, block: suspend FcitxAPI.() -> Unit): Job {
-        // Showing an inherited keyboard window on a TYPE_NULL/non-editor focus
-        // is not typing demand. Promote only a real key, before its ticket is
-        // captured, and bind ahead of it in this same ordered service queue.
+    private fun bindOnKeyDemand() {
+        // An inherited TYPE_NULL keyboard waits for a real key before requesting a binding.
         if (FcitxDaemon.requireInputSession()) {
             postFcitxSessionJob(inputSessionGeneration) { focus(true) }
         }
+    }
+
+    /** Capture at the time of the key, before either the service or native owner queues it. */
+    private fun postFcitxKeyJob(category: String, block: suspend FcitxAPI.() -> Unit): Job {
+        bindOnKeyDemand()
         val ticket = FcitxDaemon.captureInputKey() ?: return Job().apply { complete() }
         val statisticsSource = captureStatisticsSource(ticket.generation)
         return postFcitxJob(category, fcitx.interactiveDispatcher) {
@@ -633,9 +653,51 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     fun postFcitxKeyJob(block: suspend FcitxAPI.() -> Unit): Job = postFcitxKeyJob("key", block)
 
+    internal fun sendKeyboardKey(key: String, states: KeyStates, code: Int, up: Boolean) {
+        val dispatched = dispatchDuringDeployment {
+            if (!up) {
+                val sym = Key.parse(key).keySym
+                handleVirtualEditorKey(sym, sym.editorUnicode, up = false)
+            }
+        }
+        if (!dispatched) postFcitxKeyJob { sendKey(key, states.states, code, up) }
+    }
+
+    internal fun sendKeyboardKey(sym: KeySym, states: KeyStates) {
+        if (dispatchDuringDeployment { handleVirtualEditorKey(sym, sym.editorUnicode, up = false) }) return
+        postFcitxKeyJob { sendKey(sym, states) }
+    }
+
+    internal fun commitKeyboardTextDuringDeployment(text: String): Boolean =
+        dispatchDuringDeployment { commitText(text) }
+
+    /** Editor operations stay on main, outside the queue occupied by deployment. */
+    private inline fun dispatchDuringDeployment(action: () -> Unit): Boolean {
+        if (!usesDeploymentInput()) return false
+        if (editorSession.isActive && currentInputConnection != null) {
+            bindOnKeyDemand()
+            action()
+        }
+        return true
+    }
+
+    private fun usesDeploymentInput(): Boolean {
+        // A key can arrive before main consumes the notification that maintenance started.
+        if (!deploymentInputActive && deploymentInputState?.value == true) updateDeploymentInput(true)
+        return deploymentInputActive
+    }
+
+    private fun updateDeploymentInput(active: Boolean) {
+        if (deploymentInputActive == active) return
+        deploymentInputActive = active
+        onBackspaceGuardSessionChanged()
+        if (active && editorSession.isActive) updateComposingText(FormattedText.Empty)
+        inputView?.onDeploymentInputChanged(active)
+    }
+
     /** All privacy checks are repeated at delivery, before statistics receives any text. */
     private fun activeStatistics(): InputStats? {
-        if (statisticsStore?.isEnabled == false) return null
+        if (deploymentInputActive || statisticsStore?.isEnabled == false) return null
         return try {
             val editor = currentInputEditorInfo
             if (editor == null || editor.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL ||
@@ -669,23 +731,16 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         try {
             val schema = fcitx.runImmediately {
                 if (!acceptsInput) return@runImmediately null
-                val actions = statusAreaActionsCached
-                if (actions === statisticsSchemaActions) return@runImmediately statisticsSchema
-                statisticsSchemaActions = actions
-                statisticsSchema = null
-                val selected = org.fcitx.fcitx5.android.ui.main.settings.behavior.manager.SubModeManager.resolveSelectedSchemaAction(actions)
-                    ?: return@runImmediately null
-                fun find(items: Array<org.fcitx.fcitx5.android.core.Action>): org.fcitx.fcitx5.android.core.Action? =
-                    items.firstNotNullOfOrNull { item -> if (item.id == selected) item else item.menu?.let(::find) }
-                find(actions)?.let { it.name to it.shortText }.also { statisticsSchema = it }
+                val schemaId = inputMethodEntryCached.schemaId
+                rimeSchemasCached.firstOrNull { it.id == schemaId }
             } ?: return
-            store.recordHeat(schema.first, schema.second, label, expectedEpoch = epoch)
-            val current = schema.first to layout
+            store.recordHeat(schema.id, schema.name, label, expectedEpoch = epoch)
+            val current = schema.id to layout
             if (layout.geometry.isNotEmpty() && (current != lastStatisticsLayout || epoch != lastStatisticsLayoutEpoch)) {
                 lastStatisticsLayout = current
                 lastStatisticsLayoutEpoch = epoch
                 lifecycleScope.launch {
-                    try { store.setLayout(schema.first, layout, expectedEpoch = epoch) }
+                    try { store.setLayout(schema.id, layout, expectedEpoch = epoch) }
                     catch (_: Exception) { /* Statistics never interrupts the keyboard. */ }
                 }
             }
@@ -849,6 +904,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         val startedAt = SystemClock.elapsedRealtime()
         Logx.i(LogTag.ColdStart, "service.onCreate begin")
         fcitx = FcitxDaemon.connect(javaClass.name)
+        deploymentInputState = fcitx.runImmediately { deploymentInputFallback }
+        deploymentInputState?.let { state ->
+            updateDeploymentInput(state.value)
+            lifecycleScope.launch { state.collect { updateDeploymentInput(it) } }
+        }
         startFcitxJobQueue()
         lifecycleScope.launch {
             // runImmediately throws FcitxDisconnectedException once this service's connection is
@@ -925,40 +985,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             is FcitxEvent.StatisticsKeysEvent -> recordStatisticsKeys(event)
             is FcitxEvent.KeyEvent -> event.data.let event@{
                 if (it.states.virtual) {
-                    // KeyEvent from virtual keyboard
-                    //
-                    // 退格保护：这里只处理"退格到达"和"其它按键结束退格按住序列"。
-                    // 退格删码自身产生的 preedit 变化由 onComposingStateChanged 的
-                    // 边沿检测处理，不在这里复位。
-                    when (it.sym.sym) {
-                        FcitxKeyMapping.FcitxKey_BackSpace -> handleBackspaceKey()
-                        FcitxKeyMapping.FcitxKey_Return -> {
-                            backspaceBoundaryGuard.onCommit()
-                            handleReturnKey()
-                        }
-                        FcitxKeyMapping.FcitxKey_Left -> {
-                            backspaceBoundaryGuard.onUserKeyAction()
-                            handleArrowKey(KeyEvent.KEYCODE_DPAD_LEFT)
-                        }
-                        FcitxKeyMapping.FcitxKey_Right -> {
-                            backspaceBoundaryGuard.onUserKeyAction()
-                            handleArrowKey(KeyEvent.KEYCODE_DPAD_RIGHT)
-                        }
-                        FcitxKeyMapping.FcitxKey_Up -> {
-                            backspaceBoundaryGuard.onUserKeyAction()
-                            handleArrowKey(KeyEvent.KEYCODE_DPAD_UP)
-                        }
-                        FcitxKeyMapping.FcitxKey_Down -> {
-                            backspaceBoundaryGuard.onUserKeyAction()
-                            handleArrowKey(KeyEvent.KEYCODE_DPAD_DOWN)
-                        }
-                        else -> if (it.unicode > 0 && !it.up) {
-                            backspaceBoundaryGuard.onCommit()
-                            commitText(Character.toString(it.unicode))
-                        } else {
-                            Timber.w("Unhandled Virtual KeyEvent: $it")
-                        }
-                    }
+                    handleVirtualEditorKey(it.sym, it.unicode, it.up)
                 } else {
                     // KeyEvent from physical keyboard (or input method engine forwardKey)
                     // use cached event if available
@@ -1033,8 +1060,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             }
             is FcitxEvent.IMChangeEvent -> {
                 // Rime schema/ascii changes keep the same Android IME subtype.
-                // Update space key label in "Always" floating mode
-                inputView?.updateSpaceLabelOnFloatingMode()
+                inputView?.takeUnless { it.handleEvents }?.updateImeWhileEventsPaused(event.data)
                 if (inputDeviceManager.evaluateOnInputMethodActivate()) {
                     updateStatusIcon(event.data)
                 }
@@ -1063,6 +1089,41 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             ic.deleteSurroundingTextInCodePoints(before, after)
         } else {
             ic.deleteSurroundingText(before, after)
+        }
+    }
+
+    private fun handleVirtualEditorKey(sym: KeySym, unicode: Int, up: Boolean) {
+        // 退格保护：这里只处理"退格到达"和"其它按键结束退格按住序列"。
+        // 退格删码自身产生的 preedit 变化由 onComposingStateChanged 的
+        // 边沿检测处理，不在这里复位。
+        when (sym.sym) {
+            FcitxKeyMapping.FcitxKey_BackSpace -> handleBackspaceKey()
+            FcitxKeyMapping.FcitxKey_Return -> {
+                backspaceBoundaryGuard.onCommit()
+                handleReturnKey()
+            }
+            FcitxKeyMapping.FcitxKey_Left -> {
+                backspaceBoundaryGuard.onUserKeyAction()
+                handleArrowKey(KeyEvent.KEYCODE_DPAD_LEFT)
+            }
+            FcitxKeyMapping.FcitxKey_Right -> {
+                backspaceBoundaryGuard.onUserKeyAction()
+                handleArrowKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+            }
+            FcitxKeyMapping.FcitxKey_Up -> {
+                backspaceBoundaryGuard.onUserKeyAction()
+                handleArrowKey(KeyEvent.KEYCODE_DPAD_UP)
+            }
+            FcitxKeyMapping.FcitxKey_Down -> {
+                backspaceBoundaryGuard.onUserKeyAction()
+                handleArrowKey(KeyEvent.KEYCODE_DPAD_DOWN)
+            }
+            else -> if (unicode > 0 && !up) {
+                backspaceBoundaryGuard.onCommit()
+                commitText(Character.toString(unicode))
+            } else {
+                Timber.w("Unhandled virtual key: $sym")
+            }
         }
     }
 
@@ -1587,9 +1648,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     // override fun onEvaluateFullscreenMode() = false // Removed duplicate
 
     private fun forwardKeyEvent(event: KeyEvent, preserveModifierState: Boolean = false): Boolean {
-        // reason to use a self increment index rather than timestamp:
-        // KeyUp and KeyDown events actually can happen on the same time
-        val timestamp = cachedKeyEventIndex++
         val forwardedEvent = if (simulatedCapsLockOn && !event.isCapsLockOn) {
             KeyEvent(
                 event.downTime,
@@ -1606,6 +1664,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         } else {
             event
         }
+        if (forwardDeploymentHardwareKey(forwardedEvent)) return true
+        // Down and up can have the same event time.
+        val timestamp = cachedKeyEventIndex++
         cachedKeyEvents.put(timestamp, forwardedEvent)
         val sym = KeySym.fromKeyEvent(forwardedEvent)
         Timber.v("forwardKeyEvent: keyCode=%d scanCode=%d action=%d unicodeChar=%d sym=%s",
@@ -1628,6 +1689,26 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
         Timber.v("Skipped KeyEvent: $forwardedEvent")
         return false
+    }
+
+    private fun forwardDeploymentHardwareKey(event: KeyEvent): Boolean {
+        val active = usesDeploymentInput()
+        if (!active && deploymentHardwareKeys.isEmpty()) return false
+        val key = event.deviceId to event.keyCode
+        val editor = when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (event.repeatCount == 0) deploymentHardwareKeys.remove(key)
+                deploymentHardwareKeys[key] ?: if (active) {
+                    editorSession.capture()?.also { deploymentHardwareKeys[key] = it }
+                } else null
+            }
+            KeyEvent.ACTION_UP -> deploymentHardwareKeys.remove(key)
+            else -> null
+        }
+        // A press that used direct input keeps the same route for repeat and release,
+        // even when Rime becomes ready while the key is still held.
+        if (editor?.isCurrent() == true) currentInputConnection?.sendKeyEvent(event)
+        return editor != null || (active && editorSession.isActive)
     }
 
     private fun keyStatesFromEventRaw(event: KeyEvent): KeyStates {

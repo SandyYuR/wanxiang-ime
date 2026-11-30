@@ -3,6 +3,7 @@
 #include "jni-strings.h"
 #include <jni.h>
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <unordered_map>
@@ -336,8 +337,24 @@ extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(schemaSelection)(JNIEnv* env, jo
     try { return string(env, instance().schemaSelection()); } catch (const std::exception& e) { error(env, e); return nullptr; }
 }
 extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(runtimeSettings)(JNIEnv* env, jobject, jstring schema) {
-    try { return strings(env, instance().runtimeSettings(string(env, schema))); }
-    catch (const std::exception& e) { error(env, e); return nullptr; }
+    try {
+        const auto rows = instance().runtimeSettings(string(env, schema));
+        if (rows.size() > static_cast<size_t>(std::numeric_limits<jsize>::max()))
+            throw std::length_error("Too many runtime settings");
+        LocalRef<jclass> rowClass(env, env->FindClass("[Ljava/lang/String;"));
+        if (!rowClass) return nullptr;
+        const auto count = static_cast<jsize>(rows.size());
+        LocalRef<jobjectArray> result(env, env->NewObjectArray(count, rowClass.get(), nullptr));
+        if (!result) return nullptr;
+        std::u16string decoded;
+        for (jsize i = 0; i < count; ++i) {
+            LocalRef<jobjectArray> row(env, strings(env, rows[static_cast<size_t>(i)], decoded));
+            if (!row) return nullptr;
+            env->SetObjectArrayElement(result.get(), i, row.get());
+            if (env->ExceptionCheck()) return nullptr;
+        }
+        return result.release();
+    } catch (const std::exception& e) { error(env, e); return nullptr; }
 }
 extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(runtimeSetting)(JNIEnv* env, jobject, jstring schema, jstring group) {
     try { return strings(env, instance().runtimeSetting(string(env, schema), string(env, group))); }

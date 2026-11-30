@@ -1,13 +1,33 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.ui.main.settings
 
+import android.view.ContextThemeWrapper
+import android.widget.TextView
+import androidx.core.view.allViews
+import androidx.core.view.isVisible
+import org.fcitx.fcitx5.android.FcitxApplication
+import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.RimeRuntimeSetting
+import org.fcitx.fcitx5.android.core.RimeRuntimeSettingMode
+import org.fcitx.fcitx5.android.core.RimeRuntimeSettingTarget
+import org.fcitx.fcitx5.android.core.RimeRuntimeSettingValue
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 class SchemeSettingsListTest {
-    private val setting = RuntimeSetting("custom", "Custom", 2, false,
-        listOf(SettingValue("z", "Z", false), SettingValue("a", "A", true),
-            SettingValue("b", "B", false)), "/data")
+    private val setting = RimeRuntimeSetting(
+        RimeRuntimeSettingTarget("one", "custom", "/data", 3),
+        "Custom", RimeRuntimeSettingMode.Multiple, false,
+        listOf(RimeRuntimeSettingValue("z", "Z", false), RimeRuntimeSettingValue("a", "A", true),
+            RimeRuntimeSettingValue("b", "B", false))
+    )
     private val items = listOf(
         MultiItem(true, "one", "One", listOf(setting)),
         MultiItem(false, "two", "Two", listOf(setting)),
@@ -55,5 +75,40 @@ class SchemeSettingsListTest {
         assertEquals(listOf("z", "a"), setting.withChecked("z", true))
         assertEquals(listOf("a", "b"), setting.withChecked("b", true))
         assertEquals(emptyList<String>(), setting.withChecked("a", false))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
+class SchemeSettingsLoadingTest {
+    @Test fun failedLoadCanRetryAndAnEmptySuccessIsFinal() {
+        val context = ContextThemeWrapper(
+            RuntimeEnvironment.getApplication(), R.style.Theme_FcitxSettings_Base_Light
+        )
+        val id = "scheme"
+        val requests = mutableListOf<String>()
+        val list = SchemeSettingsList(
+            context, listOf(MultiItem(true, id, "Scheme", keyboardBindingAvailable = true)),
+            minimum = 1, restoredSchemes = setOf(id), restoredGroups = null,
+            onSelectionChanged = {}, onMinimumReached = {}, onSettingChanged = { _, _ -> },
+            onLoadSettings = { requests += it.id },
+        )
+        list.loadExpanded()
+        list.finishLoading(id, null)
+
+        val retry = list.root.allViews.filterIsInstance<TextView>().single {
+            it.text == context.getString(R.string.rime_runtime_settings_retry)
+        }
+        assertTrue(retry.isVisible)
+        assertFalse(list.entries.single().runtimeSettingsLoaded)
+        assertTrue(retry.performClick())
+        assertEquals(listOf(id, id), requests)
+        assertFalse(retry.isVisible)
+
+        list.finishLoading(id, emptyList())
+        list.loadExpanded()
+        assertTrue(list.entries.single().runtimeSettingsLoaded)
+        assertEquals(listOf(id, id), requests)
+        assertFalse(retry.isVisible)
     }
 }

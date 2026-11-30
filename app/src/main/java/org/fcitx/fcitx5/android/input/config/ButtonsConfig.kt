@@ -31,10 +31,8 @@ data class ConfigurableButton(
     val icon: String? = null,
 
     /**
-     * Optional: Icon for the second state of a stateful button.
-     * Only the language switch button uses it today: [icon] is the Chinese-scheme icon and
-     * this one is shown in ASCII mode. When null, ASCII mode falls back to [icon] so a single
-     * configured icon keeps working in both states.
+     * Legacy field retained when reading/writing older button configs. Schema-cycle globe
+     * buttons no longer have an ASCII-specific icon; this value is preserved but ignored.
      * Same format as [icon]: resource name, or "file:" prefixed path.
      */
     @SerialName("iconAscii")

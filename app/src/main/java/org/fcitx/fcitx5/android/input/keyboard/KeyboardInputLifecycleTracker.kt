@@ -48,6 +48,7 @@ internal fun shouldKeepCurrentLayoutOnStartInput(
 internal class KeyboardInputLifecycleTracker {
     private data class Identity(
         val uniqueName: String,
+        val schemaId: String,
         val subMode: InputMethodSubMode
     )
 
@@ -81,5 +82,5 @@ internal class KeyboardInputLifecycleTracker {
         return changed
     }
 
-    private fun InputMethodEntry.identity() = Identity(uniqueName, subMode)
+    private fun InputMethodEntry.identity() = Identity(uniqueName, schemaId, subMode)
 }

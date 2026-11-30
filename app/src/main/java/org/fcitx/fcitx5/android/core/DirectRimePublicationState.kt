@@ -47,6 +47,9 @@ internal class DirectRimePublicationState(
     ): List<FcitxEvent<*>> {
         val newSession = isNewSession(value.generation)
         val imeChanged = ime != inputMethodEntryCached
+        val previousSchema = inputMethodEntryCached.schemaId
+        val schemaChanged = previousSchema.isNotEmpty() && ime.schemaId.isNotEmpty() &&
+            previousSchema != ime.schemaId
         val statusChanged = newSession || optionsChanged || imeChanged || statusAreaActionsCached.isEmpty()
         val actions = if (statusChanged) buildStatusActions(value) else statusAreaActionsCached
         val clientChanged = newSession || client != clientPreeditCached
@@ -84,7 +87,7 @@ internal class DirectRimePublicationState(
         candidateEvent.candidateActionContext = candidateContext
         if (invalidateCandidates || forceCandidates) batch += candidateEvent
         candidateEventCached = candidateEvent
-        if (imeChanged) batch += FcitxEvent.IMChangeEvent(ime)
+        if (imeChanged) batch += FcitxEvent.IMChangeEvent(ime, schemaChanged)
         if (statusChanged) batch += FcitxEvent.StatusAreaEvent(FcitxEvent.StatusAreaEvent.Data(actions, ime))
         batch.forEach { it.inputSession = value.generation }
         publishedGeneration = value.generation

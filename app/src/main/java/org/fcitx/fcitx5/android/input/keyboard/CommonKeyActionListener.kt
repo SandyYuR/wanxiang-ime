@@ -8,10 +8,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.core.CapabilityFlag
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxAPI
+import org.fcitx.fcitx5.android.core.RimeSchema
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
@@ -31,7 +33,7 @@ import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener.Backspace
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.CommitAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.DeleteSelectionAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.FcitxKeyAction
-import org.fcitx.fcitx5.android.input.keyboard.KeyAction.LangSwitchAction
+import org.fcitx.fcitx5.android.input.keyboard.KeyAction.RimeSchemaCycleAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.MoveSelectionAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.PickerSwitchAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.ShowInputMethodPickerAction
@@ -42,13 +44,25 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.VoiceInputHoldEnd
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.manager.SubModeManager
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
 import org.mechdancer.dependency.Dependent
 import org.fcitx.fcitx5.android.input.dependency.InputUniqueComponent
 import org.mechdancer.dependency.manager.ManagedHandler
 import org.mechdancer.dependency.manager.managedHandler
 import org.mechdancer.dependency.manager.must
+
+internal fun nextRimeSchemaId(schemas: List<RimeSchema>, selectedId: String): String? {
+    if (schemas.size < 2) return null
+    val index = schemas.indexOfFirst { it.id == selectedId }
+    return schemas[(index + 1) % schemas.size].id
+}
+
+internal suspend fun FcitxAPI.cycleRimeSchema(inputSession: Long) {
+    // Each queued switch finishes before the next reads the engine's selected schema.
+    nextRimeSchemaId(rimeSchemasCached, inputMethodEntryCached.schemaId)?.let {
+        selectRimeSchema(it, inputSession)
+    }
+}
 
 class CommonKeyActionListener :
     InputUniqueComponent<CommonKeyActionListener>(CommonKeyActionListener::class), Dependent, ManagedHandler by managedHandler() {
@@ -79,7 +93,7 @@ class CommonKeyActionListener :
     private var voiceHoldActive = false
 
     // Store the prior non-first schema so toggling back from the first one restores it.
-    private var rimeSchemaToRestoreAfterFirst: Int? = null
+    private var rimeSchemaToRestoreAfterFirst: String? = null
 
     // there should be a new fcitx API for this
     /**
@@ -108,9 +122,8 @@ class CommonKeyActionListener :
     }
 
     /**
-     * Rime 专版：语言键或空格键长按弹出 Rime 方案切换菜单。
-     * 方案名/id 从 SubModeManager 的状态区方案菜单解析（与「不同方案不同布局」共用
-     * 同一 selector 语义），点选后走 activateAction 写回引擎。
+     * Rime 专版：方案循环键或空格键长按弹出 Rime 方案切换菜单。
+     * 菜单直接使用 Rime 的方案列表与当前方案 ID。
      */
     private fun showRimeSchemaMenu() {
         val ownerService = service
@@ -136,44 +149,23 @@ class CommonKeyActionListener :
         }
     }
 
-    private suspend fun FcitxAPI.rimeSchemaEntries(): Pair<List<Pair<String, Int>>, String?> {
-        val ime = runCatching { currentIme() }.getOrNull()
-            ?: return emptyList<Pair<String, Int>>() to null
-        if (!ime.uniqueName.equals("rime", ignoreCase = true) &&
-            !ime.addon.equals("rime", ignoreCase = true)
-        ) {
-            return emptyList<Pair<String, Int>>() to null
-        }
-        val entries = runCatching {
-            SubModeManager.resolveSchemaMenuEntries(statusArea())
-        }.getOrDefault(emptyList())
-        val currentSchema = ime.subMode.label.ifEmpty { ime.subMode.name }.trim()
-        return entries to currentSchema
-    }
-
-    private suspend fun FcitxAPI.cycleRimeSchema() {
-        val (entries, currentSchema) = rimeSchemaEntries()
-        if (entries.isEmpty()) return
-        val currentIndex = entries.indexOfFirst { it.first == currentSchema }
-        val nextIndex = if (currentIndex < 0) 0 else (currentIndex + 1) % entries.size
-        if (nextIndex != currentIndex) activateAction(entries[nextIndex].second)
-    }
-
-    private suspend fun FcitxAPI.toggleRimeSchema() {
-        val (entries, currentSchema) = rimeSchemaEntries()
+    private suspend fun FcitxAPI.toggleRimeSchema(inputSession: Long) {
+        val entries = rimeSchemasCached
         if (entries.size < 2) return
-        val currentIndex = entries.indexOfFirst { it.first == currentSchema }
+        val currentIndex = entries.indexOfFirst { it.id == inputMethodEntryCached.schemaId }
         val targetIndex = when {
             currentIndex == 0 -> entries.indexOfFirst {
-                it.second == rimeSchemaToRestoreAfterFirst
+                it.id == rimeSchemaToRestoreAfterFirst
             }.takeIf { it > 0 } ?: 1
             currentIndex > 0 -> {
-                rimeSchemaToRestoreAfterFirst = entries[currentIndex].second
+                rimeSchemaToRestoreAfterFirst = entries[currentIndex].id
                 0
             }
             else -> 0
         }
-        if (targetIndex != currentIndex) activateAction(entries[targetIndex].second)
+        if (targetIndex != currentIndex) {
+            selectRimeSchema(entries[targetIndex].id, inputSession)
+        }
     }
 
     private fun switchToVoiceInput(): Boolean {
@@ -231,22 +223,15 @@ class CommonKeyActionListener :
                 service.backspaceBoundaryGuard.onUserKeyAction()
             }
             when (action) {
-                is FcitxKeyAction -> service.postFcitxKeyJob {
-                    sendKey(action.act, action.states.states, action.code, action.up)
+                is FcitxKeyAction -> service.sendKeyboardKey(action.act, action.states, action.code, action.up)
+                is SymAction -> service.sendKeyboardKey(action.sym, action.states)
+                is CommitAction -> if (!service.commitKeyboardTextDuringDeployment(action.text)) {
+                    service.postFcitxJob {
+                        commitAndReset()
+                        service.lifecycleScope.launch { service.commitText(action.text) }
+                    }
                 }
-                is SymAction -> service.postFcitxKeyJob {
-                    sendKey(action.sym, action.states)
-                }
-                is CommitAction -> service.postFcitxJob {
-                    commitAndReset()
-                    service.lifecycleScope.launch { service.commitText(action.text) }
-                }
-                is LangSwitchAction -> {
-                    // Rime edition: the language key no longer rotates input methods. It sends
-                    // one standalone Shift tap and lets the engine act on it — for Rime that is
-                    // ascii_composer's ascii_mode (Chinese/Latin) toggle.
-                    service.sendStandaloneShiftTap()
-                }
+                is RimeSchemaCycleAction -> service.postRimeSchemaSwitch { cycleRimeSchema(it) }
                 is ShowInputMethodPickerAction -> InputMethodUtil.showPicker()
                 is ShowRimeSchemaMenuAction -> showRimeSchemaMenu()
                 is MoveSelectionAction -> {
@@ -300,12 +285,8 @@ class CommonKeyActionListener :
                         // （见 BaseKeyboard.applySpaceRepeatBinding），这样重复节奏与抬手
                         // 停止都复用退格键连删那套已验证的机制。此处仅作占位，保持 when 穷尽。
                         SpaceLongPressBehavior.Repeat -> {}
-                        SpaceLongPressBehavior.Enumerate -> service.postFcitxJob {
-                            cycleRimeSchema()
-                        }
-                        SpaceLongPressBehavior.ToggleActivate -> service.postFcitxJob {
-                            toggleRimeSchema()
-                        }
+                        SpaceLongPressBehavior.Enumerate -> service.postRimeSchemaSwitch { cycleRimeSchema(it) }
+                        SpaceLongPressBehavior.ToggleActivate -> service.postRimeSchemaSwitch { toggleRimeSchema(it) }
                         SpaceLongPressBehavior.ShowPicker -> showRimeSchemaMenu()
                         SpaceLongPressBehavior.VoiceInput -> { switchToVoiceInput() }
                         SpaceLongPressBehavior.VoiceInputHold -> {

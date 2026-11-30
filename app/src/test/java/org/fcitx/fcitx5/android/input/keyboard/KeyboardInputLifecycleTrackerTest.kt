@@ -71,6 +71,17 @@ class KeyboardInputLifecycleTrackerTest {
     }
 
     @Test
+    fun aRealSchemaChangeIsReportedEvenWhenBothEntriesShowAscii() {
+        val ascii = InputMethodSubMode("Latin Mode", "abc", "fcitx_rime_latin")
+        val before = ime(subMode = ascii).copy(schemaId = "first")
+        val after = before.copy(schemaId = "second")
+        val tracker = KeyboardInputLifecycleTracker().apply { resetInputMethod(before) }
+
+        assertTrue(tracker.onInputMethodUpdate(after))
+        assertFalse(tracker.onInputMethodUpdate(after))
+    }
+
+    @Test
     fun firstEditorCountsAsInputClassChange() {
         val tracker = KeyboardInputLifecycleTracker()
 

@@ -27,16 +27,55 @@ internal class TextKeyboardLayoutState(
      */
     var variant: LayoutVariant = LayoutVariant.Docked
 
+    /** Key shared by parsed KeyDefs and the matching row views. */
+    var rowCacheKey: String = ""
+
     /** Aux bar config resolved by the last layout pass of this keyboard. */
     var auxBarConfig: AuxBarConfig? = null
 
     /** Raw aux bar keys resolved by the last layout pass of this keyboard. */
     var auxBarKeys: List<Map<String, Any?>> = emptyList()
 
+    private data class AuxBarKeyDefsCacheKey(
+        val keys: List<Map<String, Any?>>,
+        val schemaId: String,
+        val subModeLabel: String,
+        val subModeName: String,
+        val legacySwipeTargetIsUp: Boolean
+    )
+
+    private val auxBarKeyDefsCache =
+        java.util.LinkedHashMap<AuxBarKeyDefsCacheKey, List<KeyDef>>(8, 0.75f, true)
+
     fun getLayout(variant: LayoutVariant): List<List<KeyDef>> {
         this.variant = variant
         return TextKeyboard.getLayout(this)
     }
 
-    fun getAuxBarKeyDefs(): List<KeyDef> = TextKeyboard.getAuxBarKeyDefs(this)
+    /**
+     * Keep KeyDef identities stable while raw definitions and their IME-dependent
+     * label/swipe context are unchanged. BaseKeyboard relies on those identities to
+     * retain the corresponding auxiliary-key views across layout reloads.
+     */
+    fun getAuxBarKeyDefs(): List<KeyDef> {
+        val currentIme = ime
+        val cacheKey = AuxBarKeyDefsCacheKey(
+            keys = auxBarKeys.map { it.toMap() },
+            schemaId = TextKeyboard.layoutSchemaId(currentIme),
+            subModeLabel = currentIme?.subMode?.label.orEmpty(),
+            subModeName = currentIme?.subMode?.name.orEmpty(),
+            legacySwipeTargetIsUp = TextKeyboard.legacySwipeTargetIsUp()
+        )
+        auxBarKeyDefsCache[cacheKey]?.let { return it }
+        val parsed = TextKeyboard.getAuxBarKeyDefs(this)
+        auxBarKeyDefsCache[cacheKey] = parsed
+        if (auxBarKeyDefsCache.size > 8) {
+            val eldest = auxBarKeyDefsCache.entries.iterator()
+            if (eldest.hasNext()) {
+                eldest.next()
+                eldest.remove()
+            }
+        }
+        return parsed
+    }
 }

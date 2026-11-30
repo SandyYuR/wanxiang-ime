@@ -240,7 +240,7 @@
     <string name="space_behavior_picker">Показать меню схем Rime</string>
     <string name="space_behavior_voice_input">Переключиться на голосовой ввод</string>
     <string name="space_behavior_voice_input_hold">Voice input (hold to talk)</string>
-    <string name="show_lang_switch_key">Показываать клавишу переключения языка</string>
+    <string name="show_lang_switch_key">Показывать клавишу переключения схемы</string>
     <string name="horizontal_candidate_style">Горизонтальный стиль кандидата</string>
     <string name="horizontal_candidate_never_fill">Никогда не заполнять ширину</string>
     <string name="horizontal_candidate_auto_fill">Ширина заполнения по запросу</string>
@@ -816,4 +816,5 @@
     <string name="theme_kit_theme_only">Только цвета</string>
     <string name="icon_theme_letter_keys">Буквенные клавиши</string>
     <string name="icon_theme_numpad_keys">Цифровые клавиши</string>
+    <string name="rime_schema_switching">Переключение схемы…</string>
 </resources>

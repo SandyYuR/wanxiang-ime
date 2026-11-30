@@ -188,7 +188,7 @@
     <string name="space_long_press_behavior">Verhalten bei langem Tastendruck auf die Space-Taste</string>
     <string name="space_behavior_none">Nichts</string>
     <string name="space_behavior_activate">Zwischen aktuellem und erstem Rime-Schema wechseln</string>
-    <string name="show_lang_switch_key">Sprachwechseltaste anzeigen</string>
+    <string name="show_lang_switch_key">Schemaschalttaste anzeigen</string>
     <string name="horizontal_candidate_style">Stil der horizonttalen Kandidaten</string>
     <string name="num_items_deleted">%1$d Element(e) gelöscht</string>
     <string name="plugins">Plugins</string>
@@ -813,4 +813,5 @@
     <string name="theme_kit_theme_only">Nur Farben</string>
     <string name="icon_theme_letter_keys">Buchstabentasten</string>
     <string name="icon_theme_numpad_keys">Zifferntasten</string>
+    <string name="rime_schema_switching">Schema wird gewechselt…</string>
 </resources>

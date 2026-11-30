@@ -663,7 +663,7 @@
     <string name="setup_keyboard">Finalice la configuracion del teclado</string>
     <string name="share">Compartir</string>
     <string name="show_candidates_window">Mostrar ventana de candidatos</string>
-    <string name="show_lang_switch_key">Mostrar tecla de cambio de idioma</string>
+    <string name="show_lang_switch_key">Mostrar tecla de cambio de esquema</string>
     <string name="space_behavior_activate">Alternar entre el esquema Rime actual y el primero</string>
     <string name="space_behavior_picker">Mostrar el menú de esquemas Rime</string>
     <string name="space_behavior_voice_input">Cambiar a entrada de voz</string>
@@ -817,4 +817,5 @@
     <string name="theme_kit_theme_only">Solo colores</string>
     <string name="icon_theme_letter_keys">Teclas de letras</string>
     <string name="icon_theme_numpad_keys">Teclas numericas</string>
+    <string name="rime_schema_switching">Cambiando de esquema…</string>
 </resources>

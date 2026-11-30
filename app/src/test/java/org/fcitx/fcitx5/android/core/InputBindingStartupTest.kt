@@ -4,6 +4,7 @@ package org.fcitx.fcitx5.android.core
 import android.os.Process
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -21,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
+import java.util.concurrent.atomic.AtomicLong
 
 /** Real owner queue, binding, ticket and delivery code; only the JNI boundary is simulated. */
 @RunWith(RobolectricTestRunner::class)
@@ -37,7 +39,7 @@ class InputBindingStartupTest {
         backend = DirectRimeBackend(RuntimeEnvironment.getApplication())
         owner = ReflectionHelpers.getField(backend, "owner")
         ReflectionHelpers.setField(backend, "started", true)
-        ReflectionHelpers.setField(backend, "schemas", listOf("initial" to "Initial", "preferred" to "Preferred"))
+        ReflectionHelpers.setField(backend, "schemas", listOf(RimeSchema("initial", "Initial"), RimeSchema("preferred", "Preferred")))
         ReflectionHelpers.getField<InputKeyGate>(backend, "keyGate").running()
     }
 
@@ -134,7 +136,7 @@ class InputBindingStartupTest {
     @Test fun newApplicationUsesRimeSelectedSchema() = runBlocking {
         createBackend()
         bind("editor.one")
-        assertTrue(backend.activateSchemaActionIfCurrent(101, backend.inputSession))
+        assertTrue(backend.selectRimeSchema("preferred", backend.inputSession))
         assertEquals("preferred", currentSnapshot().schema)
         BindingNativeShadow.calls.clear()
 
@@ -142,6 +144,57 @@ class InputBindingStartupTest {
 
         assertEquals("Rime's first-schema choice must not be replaced by an old snapshot", "initial", currentSnapshot().schema)
         assertEquals(listOf("begin", "options"), BindingNativeShadow.calls.map { it.phase })
+    }
+
+    @Test fun runtimeSettingReadsBackOneGroupAndRejectsAnOldWorkspaceRevision() = runBlocking {
+        createBackend()
+        val workspacePath = withContext(owner) {
+            val config = ReflectionHelpers.getField<DirectRimeConfig>(backend, "config")
+            config.load()
+            config.user.canonicalPath
+        }
+        val native = NativeTestShadow.delegate as BindingNativeShadow
+        val setting = backend.readRimeRuntimeSettings("initial").single()
+        assertEquals(workspacePath, setting.target.workspacePath)
+        assertEquals(RimeRuntimeSettingMode.Single, setting.mode)
+        assertEquals(listOf("off"), setting.selected)
+
+        val updated = backend.saveRimeRuntimeSetting(setting.target, listOf("on"))
+        assertEquals(listOf("on"), updated.selected)
+        assertEquals(setting.target, updated.target)
+        assertEquals(listOf("list:initial", "write:initial/feature", "read:initial/feature"), native.settingCalls)
+
+        ReflectionHelpers.getField<AtomicLong>(backend, "resourceRevision").incrementAndGet()
+        assertTrue(runCatching {
+            backend.saveRimeRuntimeSetting(setting.target, listOf("off"))
+        }.exceptionOrNull() is IllegalStateException)
+        assertEquals(1, native.settingCalls.count { it.startsWith("write:") })
+    }
+
+    @Test fun deploymentInputEndsOnlyWhenTheCurrentEditorHasAUsableBinding() = runBlocking {
+        createBackend()
+        ReflectionHelpers.getField<FcitxLifecycleRegistry>(backend, "registry").apply {
+            postEvent(FcitxLifecycle.Event.ON_START)
+            postEvent(FcitxLifecycle.Event.ON_READY)
+        }
+        ReflectionHelpers.getField<MutableStateFlow<Boolean>>(backend, "deploymentFallback").value = true
+
+        BindingNativeShadow.gate = 2
+        val unavailable = prepare(program = "editor.one")
+        backend.startInputSession(unavailable, "editor.one")
+        assertTrue(backend.deploymentInputFallback.value)
+        assertFalse(backend.acceptsInput)
+
+        val current = prepare(program = "editor.two")
+        BindingNativeShadow.gate = 0
+        backend.startInputSession(unavailable, "editor.one")
+        assertTrue(backend.deploymentInputFallback.value)
+        backend.startInputSession(current, "editor.two")
+
+        assertFalse(backend.deploymentInputFallback.value)
+        assertTrue(backend.acceptsInput)
+        assertEquals("initial", backend.inputMethodEntryCached.schemaId)
+        assertFalse(currentSnapshot().ascii)
     }
 
     @Test fun newApplicationKeepsRimeRestoredAscii() = runBlocking {
@@ -288,6 +341,9 @@ class InputBindingStartupTest {
 }
 
 internal class BindingNativeShadow : NativeTestDelegate {
+    val settingCalls = mutableListOf<String>()
+    private var feature = "off"
+
     companion object {
         data class Call(val phase: String, val priority: Int, val thread: Long)
         val calls = mutableListOf<Call>()
@@ -320,6 +376,23 @@ internal class BindingNativeShadow : NativeTestDelegate {
             "", preedit, if (gate == 0) schema else "", ascii, 0, true, 0,
             emptyArray(), emptyArray(), emptyArray(), schema, if (preedit.isEmpty()) -1 else preedit.length,
             preedit, emptyArray())
+    }
+
+    override fun runtimeSettings(schema: String): Array<Array<String>> {
+        settingCalls += "list:$schema"
+        return arrayOf(arrayOf("feature", *featureValues()))
+    }
+    override fun runtimeSetting(schema: String, group: String): Array<String> {
+        settingCalls += "read:$schema/$group"
+        return featureValues()
+    }
+    private fun featureValues() = arrayOf("Feature", "1", "0",
+        "off", "Off", if (feature == "off") "1" else "0",
+        "on", "On", if (feature == "on") "1" else "0")
+    override fun selectRuntimeSetting(schema: String, group: String, values: Array<String>): Boolean {
+        settingCalls += "write:$schema/$group"
+        feature = values.single()
+        return true
     }
 
     override fun sessionStats() = longArrayOf(created, reused, 0)

@@ -58,7 +58,7 @@ public:
     std::vector<std::string> schemas();
     std::vector<std::string> schemaEntries();
     std::vector<std::string> options();
-    std::vector<std::string> runtimeSettings(const std::string& schema);
+    std::vector<std::vector<std::string>> runtimeSettings(const std::string& schema);
     std::vector<std::string> runtimeSetting(const std::string& schema, const std::string& group);
     bool selectRuntimeSetting(const std::string& schema, const std::string& group, const std::vector<std::string>& values);
     std::vector<std::string> prewarmAssets();
@@ -94,6 +94,8 @@ private:
     int64_t captureInputStatistics(bool requested) const;
     void clearSession();
     void initialize(bool fullCheck);
+    std::vector<std::string> runtimeSettingGroups(const std::string& schema);
+    std::vector<std::string> readRuntimeSetting(const std::string& schema, const std::string& group);
     void acceptPartialDeployment();
     bool fixSchemaListOrder();
     // Explicit switch selection uses the core's native policy when available.

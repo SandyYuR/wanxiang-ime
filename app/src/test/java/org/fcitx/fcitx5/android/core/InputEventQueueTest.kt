@@ -73,6 +73,18 @@ class InputEventQueueTest {
         assertEquals(listOf(commit("好"), panel("")), queue.receive())
     }
 
+    @Test fun aRapidRoundTripDeliversBothSchemaTransitions() = runBlocking {
+        val queue = InputEventQueue()
+        val rime = InputMethodEntry("rime")
+        val first = FcitxEvent.IMChangeEvent(rime.copy(schemaId = "first"), schemaChanged = true)
+        val second = FcitxEvent.IMChangeEvent(rime.copy(schemaId = "second"), schemaChanged = true)
+        queue.offer(listOf(panel(""), second))
+        queue.offer(listOf(panel(""), first))
+
+        assertEquals(listOf(panel(""), second), queue.receive())
+        assertEquals(listOf(panel(""), first), withTimeout(1000) { queue.receive() })
+    }
+
     @Test fun interactiveAdmissionWaitsForTheConsumerWithoutBlockingReads() = runBlocking {
         val queue = InputEventQueue(highWatermark = 1)
         queue.offer(listOf(commit("你")))

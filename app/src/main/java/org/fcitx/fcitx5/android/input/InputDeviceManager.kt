@@ -44,11 +44,6 @@ class InputDeviceManager(
         // Hide preedit in InputView only when CandidatesView is responsible for floating preedit.
         // Physical-keyboard horizontal candidate bar still uses InputView preedit.
         iv.setPreeditVisibility(!(useFloatingAlways && isVirtual))
-
-        // In "Always" mode, manually update space label when InputView doesn't handle events
-        if (useFloatingAlways && isVirtual) {
-            iv.updateSpaceLabelOnFloatingMode()
-        }
     }
 
     private fun setupCandidatesViewEvents(isVirtual: Boolean) {

@@ -3,7 +3,6 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior.editor
 
 import android.os.Looper
 import android.view.View
-import androidx.appcompat.widget.ListPopupWindow
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.menu.MenuBuilder
 import androidx.recyclerview.widget.RecyclerView
@@ -67,7 +66,7 @@ class ButtonsCustomizerAiButtonTest {
 
     @After fun tearDown() {
         controllers.forEach { controller ->
-            ReflectionHelpers.getField<ListPopupWindow?>(controller.get(), "addButtonPopup")?.dismiss()
+            ReflectionHelpers.getField<AlertDialog?>(controller.get(), "addButtonPopup")?.dismiss()
         }
         ShadowDialog.getLatestDialog()?.dismiss()
         controllers.reversed().forEach { it.pause().stop().destroy() }
@@ -89,23 +88,23 @@ class ButtonsCustomizerAiButtonTest {
     }
 
     /** Inspect the actual shared popup retained by the activity for lifecycle cleanup. */
-    private fun activePopup(activity: ButtonsCustomizerActivity): ListPopupWindow {
+    private fun activePopup(activity: ButtonsCustomizerActivity): AlertDialog {
         shadowOf(Looper.getMainLooper()).idle()
-        val popup = requireNotNull(ReflectionHelpers.getField<ListPopupWindow?>(activity, "addButtonPopup"))
+        val popup = requireNotNull(ReflectionHelpers.getField<AlertDialog?>(activity, "addButtonPopup"))
         assertTrue("The shared + menu must be shown", popup.isShowing)
         return popup
     }
 
-    private fun popupList(popup: ListPopupWindow) = requireNotNull(popup.listView)
+    private fun popupList(popup: AlertDialog) = requireNotNull(popup.listView)
 
-    private fun popupItemIndex(popup: ListPopupWindow, title: CharSequence): Int {
+    private fun popupItemIndex(popup: AlertDialog, title: CharSequence): Int {
         val adapter = popupList(popup).adapter
         return (0 until adapter.count).single {
             adapter.getItem(it).toString() == title.toString()
         }
     }
 
-    private fun clickPopupItem(popup: ListPopupWindow, title: CharSequence) {
+    private fun clickPopupItem(popup: AlertDialog, title: CharSequence) {
         val list = popupList(popup)
         val adapter = list.adapter
         val index = popupItemIndex(popup, title)

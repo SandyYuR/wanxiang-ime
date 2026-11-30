@@ -26,7 +26,6 @@ import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.InputView
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.manager.SubModeManager
 import org.fcitx.fcitx5.android.ui.main.settings.im.RimeImportActivity
 import org.fcitx.fcitx5.android.utils.config.ConfigDescriptor
 import org.junit.Assert.*
@@ -322,14 +321,13 @@ engine:
     private suspend fun FcitxAPI.expectRimeState(schema: String, ascii: Boolean) {
         val actions = statusArea()
         val menu = actions.first { it.name == "rime" }.menu!!
-        val selected = SubModeManager.resolveSelectedSchemaAction(actions)
-        assertEquals("Actual Rime schema", schema, menu.first { it.id == selected }.name)
+        assertEquals("Actual Rime schema", schema, inputMethodEntryCached.schemaId)
+        assertTrue(menu.first { it.name == schema }.isChecked)
         assertEquals("Actual Rime ASCII option", ascii, menu.first { it.name == "ascii_mode" }.isChecked)
     }
 
     private suspend fun FcitxAPI.selectTestSchema(schema: String) {
-        val selected = statusArea().first { it.name == "rime" }.menu!!.first { it.name == schema }
-        assertTrue(activateSchemaActionIfCurrent(selected.id, inputSession))
+        assertTrue(selectRimeSchema(schema, inputSession))
     }
 
     @Test fun newSessionsRespectRimeAsciiReset(): Unit = runBlocking {
@@ -522,7 +520,7 @@ end
                 if (settingsEntry) setAddonSubConfig("rime", "deploy", RawConfig())
                 else redeployRime() // The keyboard deployment button's direct API.
                 assertNotEquals(previousGeneration, inputSession)
-                assertEquals(listOf(label, "新增方案"), SubModeManager.resolveSchemaMenuEntries(statusArea()).map { it.first })
+                assertEquals(listOf(label, "新增方案"), rimeSchemasCached.map { it.name })
             }
             expectLoaded(label, option)
         }
@@ -845,14 +843,14 @@ end
         assertEquals("泥", withTimeout(10_000) { commits.receive() })
         connection.runOnReady {
             setCandidatePagingMode(1)
-            val menu = SubModeManager.resolveSchemaMenuEntries(statusArea())
-            assertEquals(listOf("直连测试", "第二方案"), menu.map { it.first })
+            val schemes = rimeSchemasCached
+            assertEquals(listOf("直连测试", "第二方案"), schemes.map { it.name })
             toggleIme()
-            activateAction(menu[1].second)
+            assertTrue(selectRimeSchema(schemes[1].id, inputSession))
             assertEquals("fcitx-rime:second", currentIme().subMode.icon)
             assertEquals("第二方案", currentIme().subMode.label)
             activateIme("keyboard-us") // A stale system subtype during first bind.
-            activateAction(menu[0].second)
+            assertTrue(selectRimeSchema(schemes[0].id, inputSession))
             setImConfig("rime", RawConfig(arrayOf(RawConfig("PreeditMode", "ComposingText"))))
             sendKey('n', KeyState.Virtual.state); sendKey('i', KeyState.Virtual.state)
             assertEquals("ni", clientPreeditCached.toString())
@@ -978,8 +976,7 @@ end
             assertTrue("Mode hints should expire", inputPanelCached.auxUp.isEmpty())
             toggleIme()
             assertEquals(context.getString(R.string.direct_rime_chinese_mode), inputPanelCached.auxUp.toString())
-            val second = statusArea().first { it.name == "rime" }.menu!!.first { it.name == "second" }
-            activateAction(second.id)
+            selectTestSchema("second")
             assertEquals("第二方案", inputPanelCached.auxUp.toString())
             sendKey('n', KeyState.Virtual.state)
             assertTrue("Typing must replace the hint with composition", inputPanelCached.auxUp.isEmpty())
@@ -1341,7 +1338,7 @@ end
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
                 InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)) {
                 connection.runOnReady {
-                    activateAction(SubModeManager.resolveSchemaMenuEntries(statusArea()).first().second)
+                    selectRimeSchema(rimeSchemasCached.first().id, inputSession)
                 }
                 instrumentation.runOnMainSync {
                     editor.inputType = type
@@ -1401,8 +1398,8 @@ end
                     throw AssertionError("${failure.message}; $editorState; ime=${shell("settings get secure default_input_method")}", failure)
                 }
                 val service = inputView()!!.service
-                val secondSchemaAction = connection.runImmediately {
-                    SubModeManager.resolveSchemaMenuEntries(statusArea()).first { it.first == "第二方案" }.second
+                val secondSchemaId = connection.runImmediately {
+                    rimeSchemasCached.first { it.name == "第二方案" }.id
                 }
                 var focusLosses = 0
                 val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused -> if (!focused) focusLosses++ }
@@ -1430,7 +1427,7 @@ end
                         val choice = menuChoice()
                         assertNotNull("Schema menu disappeared after showing", choice)
                         val secondSelected = connection.runImmediately {
-                            SubModeManager.resolveSelectedSchemaAction(statusArea()) == secondSchemaAction
+                            inputMethodEntryCached.schemaId == secondSchemaId
                         }
                         instrumentation.runOnMainSync {
                             assertEquals("Menu selection must use the engine schema, including password mode",
@@ -1461,7 +1458,7 @@ end
                     }
                     await("Touch must activate the selected schema and dismiss its menu") {
                         menuChoice() == null && connection.runImmediately {
-                            SubModeManager.resolveSelectedSchemaAction(statusArea()) == secondSchemaAction
+                            inputMethodEntryCached.schemaId == secondSchemaId
                         }
                     }
                     assertEquals("Password editors must retain direct-input presentation",
@@ -1939,11 +1936,11 @@ end
             }
             connection.runOnReady {
                 toggleIme()
-                activateAction(statusArea().first { it.name == "rime" }.menu!!.first { it.name == "second" }.id)
+                selectTestSchema("second")
             }
             await("Schema hint was not displayed in the preedit area") { hintIsVisible("第二方案") }
             connection.runOnReady {
-                activateAction(statusArea().first { it.name == "rime" }.menu!!.first { it.name == "direct_smoke" }.id)
+                selectTestSchema("direct_smoke")
             }
             tap("n"); expectPreedit("n")
             tap("i"); expectPreedit("ni")
@@ -2012,13 +2009,13 @@ end
                 setAddonSubConfig("rime", "schema-selector", RawConfig(arrayOf(
                     RawConfig("Items", "0\tdirect_smoke\t直连测试\n1\tsecond\t第二方案")
                 )))
-                assertEquals(listOf("第二方案"), SubModeManager.resolveSchemaMenuEntries(statusArea()).map { it.first })
+                assertEquals(listOf("第二方案"), rimeSchemasCached.map { it.name })
                 setAddonSubConfig("rime", "import-profile", RawConfig(arrayOf(RawConfig("Archive", archive.absolutePath))))
                 val imported = getAddonSubConfig("rime", "profile-manager")["Current"].value
                 createdImports += imported
                 assertTrue(imported.startsWith("import-"))
                 assertTrue(File(context.getExternalFilesDir(null), "data/$profile/direct_smoke.dict.yaml").exists())
-                assertEquals(listOf("直连测试"), SubModeManager.resolveSchemaMenuEntries(statusArea()).map { it.first })
+                assertEquals(listOf("直连测试"), rimeSchemasCached.map { it.name })
                 java.util.zip.ZipOutputStream(archive.outputStream()).use { zip ->
                     zip.putNextEntry(java.util.zip.ZipEntry("../escape")); zip.write(byteArrayOf(1)); zip.closeEntry()
                 }

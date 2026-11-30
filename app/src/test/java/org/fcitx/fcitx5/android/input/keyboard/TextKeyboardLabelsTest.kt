@@ -191,6 +191,34 @@ class TextKeyboardLabelsTest {
         }
     }
 
+    @Test fun independentEnglishLayoutPreviewUsesHalfWidthPunctuationWithoutAnAsciiIme() {
+        val context = RuntimeEnvironment.getApplication()
+        SplitKeyboardStateManager.init(context)
+        val ime = InputMethodEntry("default")
+        val punctuation = Json.parseToJsonElement("""
+            {"default":[[
+              {"type":"SymbolKey","label":"。","swipeUpLabel":"？",
+                "swipeUp":{"macro":[{"type":"tap","keys":[{"fcitx":"question"}]}]}},
+              {"type":"MacroKey","label":"，","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"comma"}]}]}},
+              {"type":"AlphabetKey","main":"a","alt":"!"}
+            ]]}
+        """).jsonObject
+        TextKeyboard.withPreviewLayout(punctuation) {
+            for (english in listOf(false, true)) {
+                val keyboard = TextKeyboard(context, ThemePreset.Pulan, initialIme = ime,
+                    isPreview = true, previewEnglishLayout = english)
+                try {
+                    keyboard.onInputMethodUpdate(ime)
+                    keyboard.refreshStyle()
+                    val keys = keyboard.allViews.filterIsInstance<AltTextKeyView>().toList()
+                    assertEquals(if (english) "." else "。", keys[0].mainText.text.toString())
+                    assertEquals(if (english) "?" else "？", keys[0].altText.text.toString())
+                    assertEquals(if (english) "," else "，", keys[1].mainText.text.toString())
+                } finally { keyboard.onDetach() }
+            }
+        }
+    }
+
     @Test fun directInputPunctuationFollowsModeAndRestoresChineseLabels() {
         val punctuationLayout = Json.parseToJsonElement("""
             {"default":[[

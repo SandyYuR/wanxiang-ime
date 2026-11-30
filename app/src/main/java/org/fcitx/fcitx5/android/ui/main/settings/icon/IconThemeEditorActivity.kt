@@ -616,8 +616,7 @@ class IconThemeEditorActivity : SettingsUiActivity() {
         "keys.return.next" -> R.drawable.ic_baseline_keyboard_tab_24
         "keys.return.previous" -> R.drawable.ic_baseline_keyboard_tab_reverse_24
         "keys.return.done" -> R.drawable.ic_baseline_done_24
-        "keys.language" -> R.drawable.ic_language_switch_zh
-        "keys.language_ascii" -> R.drawable.ic_language_switch_ascii
+        "keys.language" -> R.drawable.ic_baseline_language_24
         "keys.quickphrase" -> R.drawable.ic_baseline_format_quote_24
         "keys.space" -> R.drawable.ic_baseline_space_bar_24
         "keys.comma" -> R.drawable.ic_baseline_tag_faces_24
@@ -647,8 +646,7 @@ class IconThemeEditorActivity : SettingsUiActivity() {
         "toolbar.split_keyboard" -> R.drawable.ic_split_keyboard_24
         "toolbar.clipboard" -> R.drawable.ic_clipboard
         "toolbar.more" -> R.drawable.ic_baseline_more_horiz_24
-        "toolbar.language_switch" -> R.drawable.ic_language_switch_zh
-        "toolbar.language_switch_ascii" -> R.drawable.ic_language_switch_ascii
+        "toolbar.language_switch" -> R.drawable.ic_baseline_language_24
         "toolbar.theme" -> R.drawable.ic_baseline_palette_24
         "toolbar.theme_toggle" -> R.drawable.ic_theme_light_dark_24
         "toolbar.random_theme" -> R.drawable.ic_random_theme_24

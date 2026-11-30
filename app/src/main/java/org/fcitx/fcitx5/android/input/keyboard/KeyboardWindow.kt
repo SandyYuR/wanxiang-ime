@@ -7,11 +7,10 @@ package org.fcitx.fcitx5.android.input.keyboard
 import android.text.InputType
 import android.os.SystemClock
 import android.util.Log
-import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
-import androidx.transition.Slide
+import androidx.transition.Fade
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlag
 import org.fcitx.fcitx5.android.core.CapabilityFlags
@@ -89,12 +88,8 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     override val key: EssentialWindow.Key
         get() = KeyboardWindow
 
-    override fun enterAnimation(lastWindow: InputWindow) = Slide().apply {
-        slideEdge = Gravity.BOTTOM
-    }.takeIf {
-        // disable animation switching between picker
-        lastWindow !is PickerWindow
-    }
+    override fun enterAnimation(lastWindow: InputWindow) =
+        if (lastWindow is PickerWindow) null else Fade(Fade.IN)
 
     override fun exitAnimation(nextWindow: InputWindow) =
         super.exitAnimation(nextWindow).takeIf {
@@ -116,6 +111,9 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
             NumberKeyboard.Name -> NumberKeyboard(context, theme)
             else -> return null
         }
+        // Existing keyboard instances receive scale changes through setTextScale(); apply the
+        // current value once here for a newly created instance instead of on every re-attach.
+        if (currentTextScale != 1.0f) keyboard.setTextScale(currentTextScale)
         keyboards[name] = keyboard
         return keyboard
     }
@@ -293,7 +291,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         val startedAt = SystemClock.elapsedRealtime()
         // Make the current IME available before TextKeyboard's constructor builds its layout,
         // avoiding an initial default layout followed by an immediate custom-layout rebuild.
-        val currentIme = fcitx.runImmediately { inputMethodEntryCached }
+        val currentIme = keyboardEntry(fcitx.runImmediately { inputMethodEntryCached })
         inputLifecycleTracker.resetInputMethod(currentIme)
         syncCurrentInputMethod(currentIme)
         keyboardView = context.frameLayout(R.id.keyboard_view)
@@ -314,14 +312,11 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
 
     private fun attachLayout(target: String) {
         currentKeyboardName = target
-        // Publish the input method before creating/seeding the keyboard: getOrCreateKeyboard
-        // may construct a fresh TextKeyboard whose first layout pass must already see the
-        // freshest input method instead of a stale or absent companion mirror.
-        val attachIme = fcitx.runImmediately { inputMethodEntryCached }
+        // onCreateView seeds the entry; subsequent changes are applied from IMChangeEvent.
+        val attachIme = checkNotNull(TextKeyboard.ime)
         // Seed the panel snapshot once per attach (low frequency, unlike onCandidateUpdate)
         // so aux actions are correct even before the first InputPanelEvent arrives.
         lastPanelData = fcitx.runImmediately { inputPanelCached }
-        syncCurrentInputMethod(attachIme)
         getOrCreateKeyboard(target)?.let {
             it.keyActionListener = keyActionListener
             it.popupActionListener = popupActionListener
@@ -331,7 +326,6 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
                 )
             }
             keyboardView.apply { add(it, lParams(matchParent, matchParent)) }
-            it.setTextScale(currentTextScale)
             it.onAttach()
             it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
             it.onReturnDrawableOverride(returnKeyDrawable.iconThemeDrawable)
@@ -430,9 +424,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
                 }
                 if (target == currentKeyboardName) {
                     if (target == TextKeyboard.Name) {
-                        val reaffirmedIme = fcitx.runImmediately { inputMethodEntryCached }
-                        syncCurrentInputMethod(reaffirmedIme)
-                        currentKeyboard?.onInputMethodUpdate(reaffirmedIme)
+                        TextKeyboard.ime?.let { currentKeyboard?.onInputMethodUpdate(it) }
                         updateCompositionState()
                     }
                     if (windowManager.isAttached(this)) notifyBarLayoutChanged()
@@ -473,12 +465,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         TextKeyboard.setForcedLayoutKey(effective)
     }
 
-    private fun clearAllLayerOverrides() {
+    private fun clearAllLayerOverrides(deferRefresh: Boolean = false) {
         latchedLayerKey = null
         oneShotLayerKey = null
         layerHistory.clear()
         noConfigAuxBarFallbackActive = false
-        TextKeyboard.clearForcedLayoutKey()
+        TextKeyboard.clearForcedLayoutKey(deferRefresh)
     }
 
     private fun parseAuxActions(panel: FcitxEvent.InputPanelEvent.Data): List<AuxBarAction> {
@@ -762,26 +754,36 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         updateCompositionState()
     }
 
+    private fun keyboardEntry(ime: InputMethodEntry): InputMethodEntry =
+        if (service.deploymentInputActive) ime.copy(subMode = TextKeyboard.DEPLOYMENT_INPUT_SUB_MODE) else ime
+
     override fun onImeUpdate(ime: InputMethodEntry) {
+        val keyboardIme = keyboardEntry(ime)
         // Focus restarts deactivate/reactivate the same fcitx input method and can emit one
         // or more duplicate IMChangeEvents. Only a real input-method/sub-mode change is an
         // explicit user move away from a manually selected numeric layout. Releasing it for
         // a duplicate event would undo the restart preservation above on every key press.
-        if (inputLifecycleTracker.onInputMethodUpdate(ime)) {
-            TextKeyboard.releaseManualNumericLayoutOnImeUpdate()
+        val attached = windowManager.isAttached(this)
+        val heightBefore = if (attached) TextKeyboard.currentLayoutHeightPercentOverride() else null
+        val rowHeightScaleBefore = if (attached) currentKeyboardHeightScaleFactor() else 1f
+        if (inputLifecycleTracker.onInputMethodUpdate(keyboardIme)) {
+            // Defer rebuilding until the new IME and cleared layer state are applied together.
+            TextKeyboard.releaseManualNumericLayoutOnImeUpdate(deferRefresh = true)
+            clearAllLayerOverrides(deferRefresh = true)
         }
-        val heightBefore = TextKeyboard.currentLayoutHeightPercentOverride()
-        clearAllLayerOverrides()
         // Publish the new input method before resolving the height again: the comparison below
         // relies on currentLayoutHeightPercentOverride() seeing the updated entry.
-        syncCurrentInputMethod(ime)
-        currentKeyboard?.onInputMethodUpdate(ime)
-        if (windowManager.isAttached(this)) notifyBarLayoutChanged()
+        syncCurrentInputMethod(keyboardIme)
+        currentKeyboard?.onInputMethodUpdate(keyboardIme)
+        // Detached keyboards can prepare their next layout while a panel remains visible.
+        // The window manager will size the container once when the keyboard is attached.
+        if (!attached) return
+        notifyBarLayoutChanged()
         val heightAfter = TextKeyboard.currentLayoutHeightPercentOverride()
         // Avoid the IME-window height update path when the resolved keyboard height did not
         // actually change. This runs on every input method/sub-mode update (e.g. pressing
         // shift to toggle language) and used to be an unconditional, expensive window relayout.
-        if (heightBefore != heightAfter) {
+        if (heightBefore != heightAfter || rowHeightScaleBefore != currentKeyboardHeightScaleFactor()) {
             service.inputView?.onKeyboardHeightSourceChanged()
         }
     }

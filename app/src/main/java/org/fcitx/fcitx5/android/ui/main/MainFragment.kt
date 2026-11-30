@@ -252,7 +252,7 @@ class MainFragment : PaddingPreferenceFragment() {
                     R.string.settings_group_appearance_summary
                 )
                 addDestinationPreference(
-                    R.string.settings_group_keyboard,
+                    R.string.virtual_keyboard,
                     R.drawable.ic_baseline_keyboard_24,
                     SettingsRoute.VirtualKeyboard,
                     R.string.settings_group_keyboard_summary

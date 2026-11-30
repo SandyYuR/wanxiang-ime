@@ -48,6 +48,7 @@ import androidx.core.view.updateLayoutParams
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxEvent
+import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.daemon.launchOnReady
@@ -3826,13 +3827,8 @@ class InputView(
         return location[1].toFloat()
     }
 
-    /**
-     * Update space key label in "Always" floating mode
-     * Called when InputView doesn't handle Fcitx events but still needs to update space key
-     */
-    internal fun updateSpaceLabelOnFloatingMode() {
-        val ime = fcitx.runImmediately { inputMethodEntryCached }
-        
+    /** Applies the published entry while the normal view event collector is paused. */
+    internal fun updateImeWhileEventsPaused(ime: InputMethodEntry) {
         // Try to notify KeyboardWindow to update space label
         val keyboardWindow = windowManager.getEssentialWindow(KeyboardWindow) as? InputBroadcastReceiver
         if (keyboardWindow != null) {
@@ -3911,8 +3907,24 @@ class InputView(
         broadcaster.onImeUpdate(entry)
     }
 
+    internal fun onDeploymentInputChanged(active: Boolean) {
+        syncImeFromCache()
+        if (active && service.jsAppInputConnection == null) windowManager.attachWindow(KeyboardWindow)
+    }
+
     internal fun onKeyboardHeightSourceChanged() {
-        updateKeyboardSize()
+        if (isEffectiveFloating || isDockedOneHandMode || isPhysicalCandidateBarMode || isAdjustingMode ||
+            windowManager.currentWindowOrNull() !is KeyboardWindow
+        ) {
+            updateKeyboardSize()
+            return
+        }
+        val window = windowManager.view
+        val params = window.layoutParams ?: return
+        val targetHeight = keyboardHeightPx
+        if (params.height == targetHeight) return
+        window.updateLayoutParams { height = targetHeight }
+        syncKeyboardBoundsAfterLayout()
     }
 
     @RequiresApi(Build.VERSION_CODES.R)

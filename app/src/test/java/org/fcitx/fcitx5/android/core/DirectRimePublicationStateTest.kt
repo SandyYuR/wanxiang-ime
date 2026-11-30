@@ -326,6 +326,18 @@ class DirectRimePublicationStateTest {
         assertEquals(3, menuInputs.size)
     }
 
+    @Test fun aConfirmedSchemaChangeIsMarkedEvenWhenAsciiPresentationIsIdentical() {
+        val state = state()
+        val first = snapshot()
+        val ascii = InputMethodSubMode("Latin Mode", "abc", "fcitx_rime_latin")
+        val before = entry.copy(schemaId = "first", subMode = ascii)
+        val after = before.copy(schemaId = "second")
+        assertFalse(build(state, first, ime = before).filterIsInstance<FcitxEvent.IMChangeEvent>().single().schemaChanged)
+
+        val changed = build(state, snapshot(revision = 2), first, ime = after)
+        assertTrue(changed.filterIsInstance<FcitxEvent.IMChangeEvent>().single().schemaChanged)
+    }
+
     @Test fun inputPanelEqualityIncludesStatusHintIdentity() {
         val panel = FcitxEvent.InputPanelEvent.Data()
         assertNotEquals(panel.copy(statusHintId = 1), panel.copy(statusHintId = 2))

@@ -4,7 +4,6 @@ package org.fcitx.fcitx5.android.core
 /** Pure status-menu encoding and decoding for the direct Rime frontend. */
 internal object DirectRimeStatusMenu {
     const val ROOT_ID = 1
-    const val SEPARATOR_ID = 9
     const val MODE_ID = 10
     // Reserved for legacy action callers; maintenance now lives in the expanded toolbar.
     const val DEPLOY_ID = 11
@@ -28,13 +27,12 @@ internal object DirectRimeStatusMenu {
 
     sealed interface OwnerCommand {
         data object ToggleMode : OwnerCommand
-        data class SelectSchema(val schema: String) : OwnerCommand
         data class SetOptions(val changes: List<OptionChange>) : OwnerCommand
     }
 
     fun build(
         state: State,
-        schemas: List<Pair<String, String>>,
+        schemas: List<RimeSchema>,
         optionRows: List<List<String>>,
         labels: Labels,
     ): Array<Action> {
@@ -68,13 +66,9 @@ internal object DirectRimeStatusMenu {
     /** Decode commands which must still be executed synchronously on the native owner. */
     fun resolveOwnerCommand(
         id: Int,
-        schemas: List<Pair<String, String>>,
         optionRows: List<List<String>>,
     ): OwnerCommand? {
         if (id == MODE_ID) return OwnerCommand.ToggleMode
-
-        val schemaIndex = schemaIndex(id, schemas.size)
-        if (schemaIndex != null) return OwnerCommand.SelectSchema(schemas[schemaIndex].first)
 
         val optionIndex = optionIndex(id, optionRows.size) ?: return null
         val row = optionRows[optionIndex]
@@ -90,9 +84,6 @@ internal object DirectRimeStatusMenu {
         return OwnerCommand.SetOptions(changes)
     }
 
-    fun schemaIndex(id: Int, size: Int): Int? =
-        (id - SCHEMA_ID_BASE).takeIf { id in SCHEMA_ID_BASE until SCHEMA_ID_BASE + size }
-
     private fun optionIndex(id: Int, size: Int): Int? =
         (id - OPTION_ID_BASE).takeIf { id in OPTION_ID_BASE until OPTION_ID_BASE + size }
 
@@ -102,6 +93,5 @@ internal object DirectRimeStatusMenu {
         text: String = name,
         checked: Boolean? = null,
         menu: Array<Action>? = null,
-        separator: Boolean = false,
-    ) = Action(id, separator, checked != null, checked == true, name, "", text, text, menu)
+    ) = Action(id, false, checked != null, checked == true, name, "", text, text, menu)
 }

@@ -17,10 +17,7 @@ import android.widget.CheckedTextView
 import android.widget.ListAdapter
 import android.widget.ListView
 import android.widget.TextView
-import android.widget.PopupWindow
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.content.res.AppCompatResources
-import androidx.appcompat.widget.ListPopupWindow
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.utils.settingsColor
@@ -30,7 +27,7 @@ data class ChoiceWidth(val minDp: Int = 160, val maxDp: Int = 280) {
     init { require(minDp > 0 && maxDp >= minDp) }
 
     companion object {
-        val Dialog = ChoiceWidth(240, 340)
+        val Dialog = ChoiceWidth(300, 380)
         fun fixed(dp: Int) = ChoiceWidth(dp, dp)
     }
 }
@@ -50,13 +47,13 @@ internal class SettingsChoiceAdapter(
     override fun getItemId(position: Int) = position.toLong()
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val row = convertView as? CheckedTextView ?: CheckedTextView(context).apply {
-            minHeight = dp(50)
+            minHeight = dp(58)
             gravity = Gravity.CENTER_VERTICAL
-            textSize = 15f
+            textSize = 16f
             isSingleLine = false
             maxLines = Int.MAX_VALUE
             ellipsize = null
-            setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
+            setPaddingRelative(dp(18), dp(12), dp(18), dp(12))
             setCheckMarkDrawable(R.drawable.ic_baseline_check_24)
             checkMarkTintList = ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
@@ -84,7 +81,7 @@ internal class SettingsChoiceAdapter(
         row.setCompoundDrawablesRelative(swatch, null, null, null)
         row.isChecked = checked
         val surface = GradientDrawable().apply {
-            cornerRadius = dp(6).toFloat()
+            cornerRadius = dp(12).toFloat()
             setColor(if (checked) context.settingsColor(com.google.android.material.R.attr.colorSecondaryContainer)
                 else Color.TRANSPARENT)
         }
@@ -92,7 +89,7 @@ internal class SettingsChoiceAdapter(
             com.google.android.material.R.attr.colorOnSecondaryContainer
             else com.google.android.material.R.attr.colorOnSurface))
         val mask = GradientDrawable().apply {
-            cornerRadius = dp(6).toFloat()
+            cornerRadius = dp(12).toFloat()
             setColor(Color.WHITE)
         }
         row.background = RippleDrawable(ColorStateList.valueOf(
@@ -142,33 +139,36 @@ internal class SettingsChoiceDialogBuilder(
     private val width: ChoiceWidth = ChoiceWidth.Dialog,
 ) : MaterialAlertDialogBuilder(context) {
     override fun create(): AlertDialog = super.create().also { dialog ->
-        // AlertController normally positions its list at the checked item when installed.
-        // Reset before showing, then again after the final window size is applied.
+        // Resolve the final window bounds before it becomes visible so the animation
+        // always scales around the center of the actual dialog.
         dialog.create()
-        dialog.listView?.setSelectionFromTop(0, 0)
-        dialog.setOnShowListener {
-            val list = dialog.listView ?: return@setOnShowListener
-            val adapter = list.adapter ?: return@setOnShowListener
-            val window = dialog.window ?: return@setOnShowListener
-            val decor = window.decorView
-            val padding = Rect().also { decor.background?.getPadding(it) }
-            val insets = padding.left + padding.right
-            val available = availableChoiceWidth(decor)
-            val contentWidth = measureChoiceWidth(dialog.context, adapter, available - insets, width)
-            val maxContent = minOf(dialog.context.choiceDp(width.maxDp), (available - insets).coerceAtLeast(1))
-            val title = dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)
-            val titleWidth = title?.let {
-                (it.paint.measureText(it.text.toString()) + dialog.context.choiceDp(48)).toInt()
-            } ?: 0
-            val buttonsWidth = listOf(DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEGATIVE,
-                DialogInterface.BUTTON_NEUTRAL).mapNotNull { dialog.getButton(it) }
-                .filter { it.visibility == View.VISIBLE }.sumOf {
-                    (it.paint.measureText(it.text.toString()) + it.paddingLeft + it.paddingRight).toInt()
-                } + dialog.context.choiceDp(16)
-            window.setLayout((maxOf(contentWidth, titleWidth, buttonsWidth).coerceAtMost(maxContent) + insets)
-                .coerceAtMost(available), ViewGroup.LayoutParams.WRAP_CONTENT)
-            list.setSelectionFromTop(0, 0)
-        }
+        val window = dialog.window ?: return@also
+        window.setGravity(Gravity.CENTER)
+        window.setWindowAnimations(R.style.SettingsChoiceWindowAnimation)
+        val list = dialog.listView ?: return@also
+        val adapter = list.adapter ?: return@also
+        list.setPaddingRelative(dialog.context.choiceDp(8), dialog.context.choiceDp(6),
+            dialog.context.choiceDp(8), dialog.context.choiceDp(10))
+        list.clipToPadding = false
+        val decor = window.decorView
+        val padding = Rect().also { decor.background?.getPadding(it) }
+        val insets = padding.left + padding.right
+        val available = availableChoiceWidth(decor)
+        val contentWidth = measureChoiceWidth(dialog.context, adapter, available - insets, width)
+        val maxContent = minOf(dialog.context.choiceDp(width.maxDp), (available - insets).coerceAtLeast(1))
+        val title = dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)
+        val titleWidth = title?.let {
+            (it.paint.measureText(it.text.toString()) + dialog.context.choiceDp(48)).toInt()
+        } ?: 0
+        val buttonsWidth = listOf(DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEGATIVE,
+            DialogInterface.BUTTON_NEUTRAL).mapNotNull { dialog.getButton(it) }
+            .filter { it.visibility == View.VISIBLE }.sumOf {
+                (it.paint.measureText(it.text.toString()) + it.paddingLeft + it.paddingRight).toInt()
+            } + dialog.context.choiceDp(16)
+        window.setLayout((maxOf(contentWidth, titleWidth, buttonsWidth).coerceAtMost(maxContent) + insets)
+            .coerceAtMost(available), ViewGroup.LayoutParams.WRAP_CONTENT)
+        list.setSelectionFromTop(0, 0)
+        dialog.setOnShowListener { list.setSelectionFromTop(0, 0) }
     }
 }
 
@@ -196,35 +196,19 @@ internal fun AlertDialog.Builder.setChoiceHint(hint: CharSequence): AlertDialog.
         setPadding(context.choiceDp(16), context.choiceDp(8), context.choiceDp(16), context.choiceDp(8))
     })
 
-/** Modal anchored choices, with the same rows as centered settings dialogs. */
+/** Settings choices are centered. Keyboard-attached menus belong to input popup components. */
 internal fun showSettingsChoices(
-    anchor: View, labels: List<String>, selected: Int,
-    width: ChoiceWidth = ChoiceWidth(),
+    context: Context, labels: List<String>, selected: Int,
+    width: ChoiceWidth = ChoiceWidth.Dialog,
+    title: CharSequence? = null,
     onSelected: (Int) -> Unit,
-): ListPopupWindow? {
-    if (labels.isEmpty() || !anchor.isAttachedToWindow) return null
-    val context = anchor.context
-    val adapter = SettingsChoiceAdapter(context, labels, selected)
-    val background = AppCompatResources.getDrawable(context, R.drawable.settings_popup_background)
-    val padding = Rect().also { background?.getPadding(it) }
-    val contentWidth = measureChoiceWidth(context, adapter,
-        availableChoiceWidth(anchor) - padding.left - padding.right, width)
-    val popup = ListPopupWindow(context).apply {
-        anchorView = anchor
-        isModal = true
-        inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
-        setDropDownGravity(Gravity.END)
-        setBackgroundDrawable(background)
-        setAdapter(adapter)
-        setContentWidth(contentWidth)
-        setOnItemClickListener { _, _, position, _ ->
-            dismiss()
+): AlertDialog? {
+    if (labels.isEmpty()) return null
+    return SettingsChoiceDialogBuilder(context, width).apply {
+        if (title != null) setTitle(title)
+        setSettingsChoices(labels.toTypedArray(), selected) { dialog, position ->
+            dialog.dismiss()
             onSelected(position)
         }
-    }
-    popup.show()
-    // Checked state is rendered by the adapter. Never scroll to it on opening.
-    // WRAP_CONTENT uses all available space; unusually long lists remain scrollable.
-    popup.listView?.setSelectionFromTop(0, 0)
-    return popup
+    }.show()
 }

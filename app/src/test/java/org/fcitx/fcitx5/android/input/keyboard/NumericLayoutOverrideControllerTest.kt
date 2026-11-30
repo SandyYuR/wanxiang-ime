@@ -134,4 +134,33 @@ class NumericLayoutOverrideControllerTest {
         assertEquals("数字", controller.forcedKey)
         assertTrue(controller.isManualNumericShowing())
     }
+
+    @Test
+    fun imeUpdateReleasesManualOverrideWithoutResurrectingIt() {
+        val controller = NumericLayoutOverrideController()
+
+        assertTrue(controller.activateManual("数字"))
+        assertTrue(controller.releaseManualOnImeUpdate())
+
+        // Clearing the transient layer after the IME update must not bring the
+        // manually selected number pad back.
+        controller.force(null)
+        assertFalse(controller.manual)
+        assertNull(controller.manualKey)
+        assertNull(controller.forcedKey)
+        assertFalse(controller.isManualNumericShowing())
+    }
+
+    @Test
+    fun imeUpdateKeepsSessionNumericOverride() {
+        val controller = NumericLayoutOverrideController().apply {
+            beginSession("数字")
+        }
+
+        // The input class still owns the numeric layout; only a manual override is released.
+        assertFalse(controller.releaseManualOnImeUpdate())
+        controller.force(null)
+        assertEquals("数字", controller.forcedKey)
+    }
+
 }

@@ -653,7 +653,7 @@
     <string name="saving">저장 중</string>
     <string name="share">공유</string>
     <string name="show_candidates_window">후보 창 표시</string>
-    <string name="show_lang_switch_key">언어 전환 키 표시</string>
+    <string name="show_lang_switch_key">스키마 전환 키 표시</string>
     <string name="show_voice_input_button">음성 입력 버튼 표시</string>
     <string name="skip">건너뛰기</string>
     <string name="space_behavior_activate">현재 Rime 스키마와 첫 번째 스키마 간 전환</string>
@@ -817,4 +817,5 @@
     <string name="theme_kit_theme_only">색상만</string>
     <string name="icon_theme_letter_keys">영문 키</string>
     <string name="icon_theme_numpad_keys">숫자 키</string>
+    <string name="rime_schema_switching">스키마 전환 중…</string>
 </resources>

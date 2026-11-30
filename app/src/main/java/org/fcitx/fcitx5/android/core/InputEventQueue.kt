@@ -130,7 +130,8 @@ internal class InputEventQueue(
         is FcitxEvent.ClientPreeditEvent -> "preedit"
         is FcitxEvent.InputPanelEvent -> "panel"
         is FcitxEvent.CandidateListEvent, is FcitxEvent.PagedCandidateEvent -> "candidates"
-        is FcitxEvent.IMChangeEvent -> "ime"
+        // Cycling back to the original scheme must still deliver both transitions.
+        is FcitxEvent.IMChangeEvent -> "ime".takeUnless { event.schemaChanged }
         is FcitxEvent.StatusAreaEvent -> "status"
         else -> null
     }

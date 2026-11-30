@@ -9,7 +9,7 @@ import org.junit.Test
 
 class DirectRimeStatusMenuTest {
     private val labels = DirectRimeStatusMenu.Labels("英文模式", "中文模式")
-    private val schemas = listOf("wanxiang" to "万象", "luna" to "朙月")
+    private val schemas = listOf(RimeSchema("wanxiang", "万象"), RimeSchema("luna", "朙月"))
     private val options = listOf(
         listOf("emoji", "表情关 → 表情开", "0", ""),
         listOf("tone_hint", "有声调", "0", "comment"),
@@ -85,17 +85,13 @@ class DirectRimeStatusMenuTest {
     @Test fun resolvesOwnerCommandsWithoutOwningNativeState() {
         assertEquals(
             DirectRimeStatusMenu.OwnerCommand.ToggleMode,
-            DirectRimeStatusMenu.resolveOwnerCommand(10, schemas, options),
-        )
-        assertEquals(
-            DirectRimeStatusMenu.OwnerCommand.SelectSchema("luna"),
-            DirectRimeStatusMenu.resolveOwnerCommand(101, schemas, options),
+            DirectRimeStatusMenu.resolveOwnerCommand(10, options),
         )
         assertEquals(
             DirectRimeStatusMenu.OwnerCommand.SetOptions(
                 listOf(DirectRimeStatusMenu.OptionChange("emoji", true))
             ),
-            DirectRimeStatusMenu.resolveOwnerCommand(1000, schemas, options),
+            DirectRimeStatusMenu.resolveOwnerCommand(1000, options),
         )
         assertEquals(
             DirectRimeStatusMenu.OwnerCommand.SetOptions(
@@ -105,7 +101,7 @@ class DirectRimeStatusMenuTest {
                     DirectRimeStatusMenu.OptionChange("tone_hint", true),
                 )
             ),
-            DirectRimeStatusMenu.resolveOwnerCommand(1001, schemas, options),
+            DirectRimeStatusMenu.resolveOwnerCommand(1001, options),
         )
         assertEquals(
             DirectRimeStatusMenu.OwnerCommand.SetOptions(
@@ -113,19 +109,14 @@ class DirectRimeStatusMenuTest {
             ),
             DirectRimeStatusMenu.resolveOwnerCommand(
                 1000,
-                schemas,
                 listOf(listOf("comment_off", "注释关", "1", "")),
             ),
         )
     }
 
     @Test fun structuralAndOutOfRangeIdsDoNotResolveToOwnerCommands() {
-        for (id in listOf(1, 9, 11, 12, -1001, 99, 102, 999, 1006)) {
-            assertNull("id=$id", DirectRimeStatusMenu.resolveOwnerCommand(id, schemas, options))
+        for (id in listOf(1, 9, 11, 12, -1001, 99, 100, 101, 102, 999, 1006)) {
+            assertNull("id=$id", DirectRimeStatusMenu.resolveOwnerCommand(id, options))
         }
-        assertEquals(0, DirectRimeStatusMenu.schemaIndex(100, schemas.size))
-        assertEquals(1, DirectRimeStatusMenu.schemaIndex(101, schemas.size))
-        assertNull(DirectRimeStatusMenu.schemaIndex(99, schemas.size))
-        assertNull(DirectRimeStatusMenu.schemaIndex(102, schemas.size))
     }
 }

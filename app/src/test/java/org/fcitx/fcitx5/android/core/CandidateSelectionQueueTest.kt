@@ -41,7 +41,7 @@ class CandidateSelectionQueueTest {
         var queueConsumer: Job? = null
         try {
             ReflectionHelpers.setField(backend, "started", true)
-            ReflectionHelpers.setField(backend, "schemas", listOf("fixture" to "Fixture"))
+            ReflectionHelpers.setField(backend, "schemas", listOf(RimeSchema("fixture", "Fixture")))
             val generation = backend.invalidateInputSession()
             backend.prepareInputSession(generation, "editor", CapabilityFlags.DefaultFlags, true)
             ReflectionHelpers.getField<InputKeyGate>(backend, "keyGate").apply {

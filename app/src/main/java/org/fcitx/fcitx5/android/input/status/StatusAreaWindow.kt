@@ -7,11 +7,15 @@ package org.fcitx.fcitx5.android.input.status
 import android.net.Uri
 import android.view.View
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.Action
 import org.fcitx.fcitx5.android.core.DirectRimeStatusMenu
+import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
+import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.IconThemeManager
@@ -194,6 +198,46 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
 
     var popupMenu: ThemedPopupMenu? = null
 
+    private class SchemaSelection(val inputSession: Long) {
+        var confirmed: InputMethodEntry? = null
+    }
+
+    private var schemaSelection: SchemaSelection? = null
+    private var lastImeUpdate: InputMethodEntry? = null
+
+    private fun selectSchema(schemaId: String, inputSession: Long) {
+        val selection = SchemaSelection(inputSession)
+        schemaSelection = selection
+        service.postRimeSchemaSwitch(inputSession) { session ->
+            val previous = inputMethodEntryCached
+            selectRimeSchema(schemaId, session)
+            val confirmed = inputMethodEntryCached
+            withContext(Dispatchers.Main.immediate) {
+                if (schemaSelection !== selection) return@withContext
+                selection.confirmed = confirmed
+                // Rime emits no IM change if the selected scheme and mode stayed the same.
+                // Otherwise wait for the confirmed entry to reach the detached keyboard.
+                if (previous == confirmed || lastImeUpdate === confirmed) {
+                    returnFromSchemaSelection(selection, confirmed)
+                }
+            }
+        }
+    }
+
+    override fun onImeUpdate(ime: InputMethodEntry) {
+        lastImeUpdate = ime
+        val selection = schemaSelection ?: return
+        if (selection.confirmed === ime) returnFromSchemaSelection(selection, ime)
+    }
+
+    private fun returnFromSchemaSelection(selection: SchemaSelection, ime: InputMethodEntry) {
+        if (!FcitxDaemon.isCurrentInputSession(selection.inputSession) || !windowManager.isAttached(this)) return
+        schemaSelection = null
+        val keyboard = windowManager.getEssentialWindow(KeyboardWindow) as KeyboardWindow
+        if (lastImeUpdate !== ime) keyboard.onImeUpdate(ime)
+        windowManager.attachWindow(keyboard)
+    }
+
     private val adapter: StatusAreaAdapter by lazy {
         object : StatusAreaAdapter() {
             override fun onItemClick(view: View, entry: StatusAreaEntry) {
@@ -204,6 +248,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
                             activateAction(entry.action)
                             return
                         }
+                        val inputSession = FcitxDaemon.currentInputSession
                         lateinit var popup: ThemedPopupMenu
                         popup = ThemedPopupMenu(context, theme) {
                             if (popupMenu === popup) popupMenu = null
@@ -217,12 +262,17 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
                                         ThemedPopupMenu.Item.Action(
                                             label = action.shortText,
                                             onClick = {
-                                                if (entry.action.id == DirectRimeStatusMenu.ROOT_ID) {
-                                                    popupMenu?.dismiss()
-                                                    if (windowManager.isAttached(this@StatusAreaWindow))
-                                                        windowManager.attachWindow(KeyboardWindow)
+                                                val isRimeMenu = entry.action.id == DirectRimeStatusMenu.ROOT_ID
+                                                if (isRimeMenu && action.id != DirectRimeStatusMenu.MODE_ID) {
+                                                    selectSchema(action.name, inputSession)
+                                                } else {
+                                                    if (isRimeMenu) {
+                                                        popupMenu?.dismiss()
+                                                        if (windowManager.isAttached(this@StatusAreaWindow))
+                                                            windowManager.attachWindow(KeyboardWindow)
+                                                    }
+                                                    activateAction(action)
                                                 }
-                                                activateAction(action)
                                             },
                                         )
                                     )
@@ -362,6 +412,8 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
     }
 
     override fun onDetached() {
+        schemaSelection = null
+        lastImeUpdate = null
         ConfigProviders.removeButtonsLayoutListener(buttonsChanged)
         IconThemeManager.removeOnChangedListener(iconThemeChangeListener)
         popupMenu?.dismiss()

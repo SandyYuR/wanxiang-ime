@@ -14,6 +14,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import org.fcitx.fcitx5.android.ui.common.ChoiceWidth
 import org.fcitx.fcitx5.android.ui.common.showSettingsChoices
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -21,26 +22,22 @@ import androidx.core.view.isVisible
 import androidx.core.widget.NestedScrollView
 import com.google.android.material.checkbox.MaterialCheckBox
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.RimeRuntimeSetting
+import org.fcitx.fcitx5.android.core.RimeRuntimeSettingMode
+import org.fcitx.fcitx5.android.core.RimeRuntimeSettingValue
 import org.fcitx.fcitx5.android.utils.settingsColor
 
-internal data class SettingValue(val value: String, val label: String, val selected: Boolean)
+private fun RimeRuntimeSetting.summary(): String? =
+    values.filter { it.selected }.joinToString("、") { it.label }.ifEmpty { null }
 
-internal data class RuntimeSetting(
-    val group: String, val label: String, val mode: Int, val fixed: Boolean,
-    val values: List<SettingValue>, val path: String,
-) {
-    val selected get() = values.filter { it.selected }.map { it.value }
-    fun summary(): String? = values.filter { it.selected }.joinToString("、") { it.label }.ifEmpty { null }
-
-    fun withChecked(value: String, checked: Boolean): List<String> =
-        values.filter { if (it.value == value) checked else it.selected }.map { it.value }
-}
+internal fun RimeRuntimeSetting.withChecked(value: String, checked: Boolean): List<String> =
+    values.filter { if (it.value == value) checked else it.selected }.map { it.value }
 
 internal data class MultiItem(
     val selected: Boolean,
     val id: String,
     val label: String,
-    val runtimeSettings: List<RuntimeSetting> = emptyList(),
+    val runtimeSettings: List<RimeRuntimeSetting> = emptyList(),
     val current: Boolean = false,
     val failed: Boolean = false,
     val runtimeSettingsLoaded: Boolean = runtimeSettings.isNotEmpty(),
@@ -75,7 +72,7 @@ internal class SchemeSettingsList(
     restoredGroups: Set<String>?,
     private val onSelectionChanged: () -> Unit,
     private val onMinimumReached: () -> Unit,
-    private val onSettingChanged: (MultiItem, RuntimeSetting, List<String>) -> Unit,
+    private val onSettingChanged: (RimeRuntimeSetting, List<String>) -> Unit,
     private val onLoadSettings: (MultiItem) -> Unit,
     private val onChooseKeyboard: ((MultiItem, (String) -> Unit) -> Unit)? = null,
     private val keyboardSummary: (MultiItem) -> String = { "" },
@@ -90,12 +87,14 @@ internal class SchemeSettingsList(
     private val rows = mutableMapOf<Pair<String, String>, SettingRow>()
     private val schemeRows = mutableListOf<SchemeRow>()
     private val pendingLoads = mutableSetOf<String>()
+    private val failedLoads = mutableSetOf<String>()
     private var deploying = false
 
     private fun loadSettings(id: String) {
         val item = models.getValue(id)
         if (deploying || !item.canExpand || item.runtimeSettingsLoaded ||
             !pendingLoads.add(id)) return
+        failedLoads.remove(id)
         schemeRows.firstOrNull { it.id == id }?.refresh()
         onLoadSettings(item)
     }
@@ -104,7 +103,7 @@ internal class SchemeSettingsList(
         expandedSchemes.forEach(::loadSettings)
     }
 
-    fun finishLoading(id: String, settings: List<RuntimeSetting>?) {
+    fun finishLoading(id: String, settings: List<RimeRuntimeSetting>?) {
         pendingLoads.remove(id)
         val item = models[id] ?: return
         if (settings != null) {
@@ -112,12 +111,13 @@ internal class SchemeSettingsList(
             if (settings.isEmpty() && !item.keyboardBindingAvailable) expansion.expanded.remove(id)
             schemeRows.firstOrNull { it.id == id }?.buildSettings(settings)
         } else {
-            // A transient read error is not evidence of a failed deployment.
-            // Collapse so the next explicit expansion can retry.
-            if (!item.keyboardBindingAvailable) expansion.expanded.remove(id)
-            else schemeRows.firstOrNull { it.id == id }?.buildSettings(item.runtimeSettings)
+            failedLoads.add(id)
         }
         schemeRows.firstOrNull { it.id == id }?.refresh()
+    }
+
+    fun refreshKeyboardSummaries() {
+        schemeRows.forEach { it.refreshKeyboardSummary() }
     }
 
     fun setDeploying(value: Boolean) {
@@ -198,6 +198,11 @@ internal class SchemeSettingsList(
                     onChooseKeyboard?.invoke(item) { bindingSummary.text = it }
             }
         }
+        private val retry = label(context.getString(R.string.rime_runtime_settings_retry), 14f, primary).apply {
+            minimumHeight = dp(48)
+            gravity = Gravity.CENTER_VERTICAL
+            clickSurface { loadSettings(this@SchemeRow.id) }
+        }
         private val arrow = expandIcon()
         private val loading = ProgressBar(context, null, android.R.attr.progressBarStyleSmall).apply {
             isVisible = false
@@ -261,7 +266,7 @@ internal class SchemeSettingsList(
             refresh()
         }
 
-        fun buildSettings(settings: List<RuntimeSetting>) {
+        fun buildSettings(settings: List<RimeRuntimeSetting>) {
             body.removeAllViews()
             rows.keys.removeAll { it.first == id }
             val insertAt = settings.indexOfFirst { it.group == "input_types" }.let { if (it < 0) 0 else it + 1 }
@@ -272,7 +277,12 @@ internal class SchemeSettingsList(
                 body.addView(row.root)
             }
             if (insertAt == settings.size && initialBindingAvailable()) body.addView(bindingRow)
-            bindingSummary.text = keyboardSummary(models.getValue(id))
+            body.addView(retry)
+            refreshKeyboardSummary()
+        }
+
+        fun refreshKeyboardSummary() {
+            if (initialBindingAvailable()) bindingSummary.text = keyboardSummary(models.getValue(id))
         }
 
         private fun initialBindingAvailable() = models.getValue(id).keyboardBindingAvailable
@@ -287,8 +297,11 @@ internal class SchemeSettingsList(
             title.isFocusable = title.isEnabled
             val expanded = expandable && id in expansion.expanded
             val busy = id in pendingLoads
-            body.isVisible = expanded && (item.runtimeSettings.isNotEmpty() || item.keyboardBindingAvailable)
-            bindingRow.isEnabled = !deploying && item.selected && !item.failed && !busy
+            retry.isVisible = id in failedLoads
+            retry.isEnabled = !deploying && !busy
+            body.isVisible = expanded &&
+                (item.runtimeSettings.isNotEmpty() || item.keyboardBindingAvailable || retry.isVisible)
+            bindingRow.isEnabled = !deploying && item.selected && !item.failed
             bindingRow.isClickable = bindingRow.isEnabled
             loading.isVisible = expanded && busy
             arrow.isVisible = expandable && !(expanded && busy)
@@ -299,7 +312,7 @@ internal class SchemeSettingsList(
         }
     }
 
-    private inner class SettingRow(private val schema: String, initial: RuntimeSetting) {
+    private inner class SettingRow(private val schema: String, initial: RimeRuntimeSetting) {
         private var setting = initial
         private val key = schema to initial.group
         private val expansionKey = "$schema/${initial.group}"
@@ -318,7 +331,7 @@ internal class SchemeSettingsList(
         }
         private val options = column()
         val root = column()
-        private val checks = mutableListOf<Pair<SettingValue, MaterialCheckBox>>()
+        private val checks = mutableListOf<Pair<RimeRuntimeSettingValue, MaterialCheckBox>>()
 
         init {
             val stacked = context.resources.configuration.fontScale > 1.2f ||
@@ -341,7 +354,7 @@ internal class SchemeSettingsList(
             root.addView(options)
             header.clickSurface {
                 if (!setting.fixed && key !in pending) {
-                    if (setting.mode == 2) {
+                    if (setting.mode == RimeRuntimeSettingMode.Multiple) {
                         if (!openGroups.remove(expansionKey)) openGroups.add(expansionKey)
                         refresh()
                     } else showChoices()
@@ -351,8 +364,9 @@ internal class SchemeSettingsList(
         }
 
         private fun showChoices() {
-            showSettingsChoices(header, setting.values.map { it.label },
-                setting.values.indexOfFirst { it.selected }) { index ->
+            showSettingsChoices(context, setting.values.map { it.label },
+                setting.values.indexOfFirst { it.selected },
+                width = ChoiceWidth.fixed(320), title = setting.label) { index ->
                 setting.values.getOrNull(index)?.let { submit(listOf(it.value)) }
             }
         }
@@ -361,10 +375,10 @@ internal class SchemeSettingsList(
             if (deploying || models.getValue(schema).failed ||
                 setting.fixed || values == setting.selected || !pending.add(key)) return
             refresh()
-            onSettingChanged(models.getValue(schema), setting, values)
+            onSettingChanged(setting, values)
         }
 
-        fun update(value: RuntimeSetting?) {
+        fun update(value: RimeRuntimeSetting?) {
             if (value != null) setting = value
             refresh()
         }
@@ -372,7 +386,7 @@ internal class SchemeSettingsList(
         private fun refresh() {
             val busy = key in pending
             val editable = !deploying && !models.getValue(schema).failed && !setting.fixed && !busy
-            val selected = if (setting.mode == 2 && setting.selected.size > 3) {
+            val selected = if (setting.mode == RimeRuntimeSettingMode.Multiple && setting.selected.size > 3) {
                 context.getString(R.string.rime_settings_selected_count, setting.selected.size)
             } else setting.summary() ?: context.getString(R.string.none)
             summary.text = if (setting.fixed) {
@@ -383,9 +397,9 @@ internal class SchemeSettingsList(
             header.isFocusable = editable
             arrow.isVisible = editable
             progress.isVisible = busy
-            val expanded = setting.mode == 2 && !setting.fixed && expansionKey in openGroups
+            val expanded = setting.mode == RimeRuntimeSettingMode.Multiple && !setting.fixed && expansionKey in openGroups
             arrow.rotation = if (expanded) 180f else 0f
-            if (setting.mode == 2 && !setting.fixed) {
+            if (setting.mode == RimeRuntimeSettingMode.Multiple && !setting.fixed) {
                 ViewCompat.setStateDescription(header, context.getString(
                     if (expanded) R.string.rime_settings_expanded else R.string.rime_settings_collapsed
                 ))
@@ -422,7 +436,7 @@ internal class SchemeSettingsList(
         }
     }
 
-    fun finishSetting(schema: String, group: String, updated: RuntimeSetting?) {
+    fun finishSetting(schema: String, group: String, updated: RimeRuntimeSetting?) {
         pending.remove(schema to group)
         if (updated != null) {
             val item = models.getValue(schema)

@@ -25,11 +25,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.RawConfig
+import org.fcitx.fcitx5.android.core.RimeRuntimeSetting
 import org.fcitx.fcitx5.android.input.config.KeyboardLibraryStore
 import org.fcitx.fcitx5.android.input.config.KeyboardLayoutCatalog
 import org.fcitx.fcitx5.android.input.config.KeyboardRole
-import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
-import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
+import org.fcitx.fcitx5.android.ui.common.showSettingsChoices
 import org.fcitx.fcitx5.android.ui.common.BaseDynamicListUi
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.withSettingsPage
@@ -68,6 +68,16 @@ class GenericMultiSelectFragment : Fragment() {
         if (isSchemaSelector) {
             page.findViewById<TextView>(R.id.settings_preparing_message)?.setText(R.string.rime_scheme_reading)
             preparing?.visibility = View.VISIBLE
+            viewLifecycleOwner.lifecycleScope.launch {
+                val catalog = withContext(Dispatchers.IO) {
+                    runCatching { KeyboardLibraryStore.read() }
+                        .onFailure { Timber.w(it, "Failed to load keyboard library") }.getOrNull()
+                }
+                if (containerView === root && keyboardCatalog == null) {
+                    keyboardCatalog = catalog
+                    schemes?.refreshKeyboardSummaries()
+                }
+            }
         }
         viewLifecycleOwner.lifecycleScope.launch {
             val loaded = try {
@@ -228,10 +238,9 @@ class GenericMultiSelectFragment : Fragment() {
                 val default = catalog.resolve(KeyboardRole.CHINESE, item.id)?.name.orEmpty()
                 val labels = listOf(getString(R.string.rime_schema_keyboard_default, default)) +
                     layouts.map { it.name + if (it.alias.isEmpty()) "" else " · " + it.alias }
-                SettingsChoiceDialogBuilder(requireContext())
-                    .setTitle(R.string.rime_schema_keyboard)
-                    .setSettingsChoices(labels.toTypedArray(), layouts.indexOfFirst { it.id == current } + 1) { dialog, index ->
-                        dialog.dismiss()
+                showSettingsChoices(requireContext(), labels,
+                    layouts.indexOfFirst { it.id == current } + 1,
+                    title = getString(R.string.rime_schema_keyboard)) { index ->
                         try {
                             KeyboardLibraryStore.bind(item.id, layouts.getOrNull(index - 1)?.id)
                             updated(keyboardSummary(item))
@@ -239,7 +248,7 @@ class GenericMultiSelectFragment : Fragment() {
                             Timber.w(e, "Failed to bind keyboard to %s", item.id)
                             context?.toast(R.string.keyboard_library_error)
                         }
-                    }.setNegativeButton(android.R.string.cancel, null).show()
+                    }
             } catch (c: CancellationException) { throw c }
             catch (e: Exception) {
                 Timber.w(e, "Failed to load keyboard choices")
@@ -251,20 +260,13 @@ class GenericMultiSelectFragment : Fragment() {
     private fun loadSchemeSettings(item: MultiItem) {
         val schemeUi = schemes ?: return
         viewLifecycleOwner.lifecycleScope.launch {
-            var settings: List<RuntimeSetting>? = null
+            var settings: List<RimeRuntimeSetting>? = null
             try {
-                if (keyboardCatalog == null) {
-                    keyboardCatalog = withContext(Dispatchers.IO) {
-                        runCatching { KeyboardLibraryStore.read() }
-                            .onFailure { Timber.w(it, "Failed to load keyboard library") }.getOrNull()
-                    }
-                }
-                settings = viewModel.fcitx.runOnReady { readRuntimeSettings(item.id) }
+                settings = viewModel.fcitx.runOnReady { readRimeRuntimeSettings(item.id) }
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
                 Timber.w(e, "Failed to read settings for scheme %s", item.id)
-                if (isAdded) context?.toast(R.string.rime_runtime_settings_failed)
             } finally {
                 if (schemes === schemeUi) schemeUi.finishLoading(item.id, settings)
             }
@@ -306,21 +308,6 @@ class GenericMultiSelectFragment : Fragment() {
         }
     }
 
-    private suspend fun org.fcitx.fcitx5.android.core.FcitxAPI.readRuntimeSettings(schema: String): List<RuntimeSetting> {
-        val raw = getAddonSubConfig(ADDON_RIME, "runtime-settings/$schema")
-        return raw.subItems.orEmpty().mapNotNull { group ->
-            val values = group.findByName("Values")?.subItems.orEmpty().map {
-                SettingValue(it.name, it.findByName("Label")?.value ?: it.name,
-                    it.findByName("Selected")?.value == "1")
-            }
-            val mode = group.findByName("Mode")?.value?.toIntOrNull() ?: return@mapNotNull null
-            if (values.isEmpty() || mode !in 0..2) return@mapNotNull null
-            RuntimeSetting(group.name, group.findByName("Label")?.value ?: group.name,
-                mode, group.findByName("Fixed")?.value == "1", values,
-                group.findByName("Path")?.value.orEmpty())
-        }
-    }
-
     private suspend fun org.fcitx.fcitx5.android.core.FcitxAPI.readCurrentSchema(): String? = try {
         getAddonSubConfig(ADDON_RIME, PATH_CURRENT_SCHEMA)
             .findByName("Schema")?.value?.takeIf { it.isNotBlank() }
@@ -331,41 +318,31 @@ class GenericMultiSelectFragment : Fragment() {
         null
     }
 
-    private fun switchRuntimeSetting(item: MultiItem, setting: RuntimeSetting, values: List<String>) {
+    private fun switchRuntimeSetting(setting: RimeRuntimeSetting, values: List<String>) {
         val schemeUi = schemes ?: return
+        val target = setting.target
         val ctx = requireContext()
         viewLifecycleOwner.lifecycleScope.launch {
-            var updated: RuntimeSetting? = null
+            var updated: RimeRuntimeSetting? = null
             try {
-                updated = viewModel.fcitx.runOnReady {
-                    setAddonSubConfig(ADDON_RIME, "runtime-setting", RawConfig(arrayOf(
-                        RawConfig("Path", setting.path),
-                        RawConfig("Schema", item.id),
-                        RawConfig("Group", setting.group),
-                        RawConfig("Values", values.mapIndexed { index, value ->
-                            RawConfig(index.toString(), value)
-                        }.toTypedArray()),
-                    )))
-                    readRuntimeSettings(item.id).firstOrNull { it.group == setting.group }
-                        ?: error("Updated setting is unavailable")
-                }
+                updated = viewModel.fcitx.runOnReady { saveRimeRuntimeSetting(target, values) }
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
-                Timber.w(e, "Failed to select runtime setting %s", setting.group)
+                Timber.w(e, "Failed to select runtime setting %s", target.group)
                 if (isAdded) ctx.toast(R.string.rime_runtime_settings_failed)
-                // A write may have succeeded even if the subsequent read failed.
+                // The write can succeed before reading its result fails.
                 try {
                     updated = viewModel.fcitx.runOnReady {
-                        readRuntimeSettings(item.id).firstOrNull { it.group == setting.group }
+                        readRimeRuntimeSettings(target.schemaId).firstOrNull { it.target == target }
                     }
                 } catch (c: CancellationException) {
                     throw c
                 } catch (e: Exception) {
-                    Timber.w(e, "Failed to refresh runtime setting %s", setting.group)
+                    Timber.w(e, "Failed to refresh runtime setting %s", target.group)
                 }
             } finally {
-                schemeUi.finishSetting(item.id, setting.group, updated)
+                if (schemes === schemeUi) schemeUi.finishSetting(target.schemaId, target.group, updated)
             }
         }
     }

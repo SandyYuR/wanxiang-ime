@@ -416,9 +416,8 @@ class LanguageKey(
     shadowColorMonet: String? = null
 ) : KeyDef(
     Appearance.Image(
-        // 中文态与 ASCII 态各有一枚内置图标（主题没配槽位时用），与工具栏语言切换按钮同款：
-        // 中文态「中/En」、ASCII 态「En/中」。
-        src = R.drawable.ic_language_switch_zh,
+        // 方案循环键固定显示地球图标，不再跟随中/西文状态换图。
+        src = R.drawable.ic_baseline_language_24,
         variant = Variant.AltForeground,
         viewId = R.id.button_lang,
         percentWidth = percentWidth,
@@ -430,24 +429,16 @@ class LanguageKey(
         shadowColorMonet = shadowColorMonet
     ),
     setOf(
-        Behavior.Press(KeyAction.LangSwitchAction),
-        // Rime 专版：语言键短按做中/西文切换（CommonKeyActionListener），长按弹出
-        // Rime 方案切换菜单（RimeSchemaMenuDialog）；空格键也可通过长按行为设置打开。
-        // 系统输入法选单仍可长按工具栏语言切换按钮进入。
+        Behavior.Press(KeyAction.RimeSchemaCycleAction),
+        // 短按循环切换 Rime 方案，长按打开方案菜单；系统输入法选择由独立按钮负责。
         Behavior.LongPress(KeyAction.ShowRimeSchemaMenuAction)
     ),
     iconSlot = ICON_SLOT
 ) {
     companion object {
-        /** 图标主题里语言键「中文态」的槽位。沿用旧名，内置主题（谷歌、长日将烬）已覆盖。 */
+        /** 方案循环键的图标槽位。沿用旧名，内置主题（谷歌、长日将烬）已覆盖。 */
         const val ICON_SLOT = "keys.language"
 
-        /** 图标主题里语言键「ASCII 态」的槽位，与 [ICON_SLOT] 成对，主题可分别覆盖。 */
-        const val ICON_SLOT_ASCII = "keys.language_ascii"
-
-        /** 主题没配 ASCII 槽位时用的内置图标（En/中）。 */
-        @DrawableRes
-        val ICON_ASCII = R.drawable.ic_language_switch_ascii
     }
 }
 

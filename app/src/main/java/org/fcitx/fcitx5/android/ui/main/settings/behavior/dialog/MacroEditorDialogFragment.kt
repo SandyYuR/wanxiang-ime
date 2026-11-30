@@ -287,6 +287,7 @@ class MacroEditorDialogFragment : DialogFragment() {
             "floating_toggle",
             "split_keyboard",
             "language_switch",
+            "ascii_mode_toggle",
             "switch_input_method",
             "rime_schema_menu",
             "rime_sync",
@@ -1722,7 +1723,8 @@ class MacroEditorDialogFragment : DialogFragment() {
                 "clipboard" -> getString(R.string.clipboard)
                 "cursor_move" -> getString(R.string.text_editing)
                 "floating_toggle" -> getString(R.string.floating_keyboard)
-                "language_switch" -> getString(R.string.language_switch)
+                "language_switch" -> getString(R.string.rime_schema_cycle)
+                "ascii_mode_toggle" -> getString(R.string.ascii_mode_toggle)
                 "switch_input_method" -> getString(R.string.switch_input_method)
                 "rime_schema_menu" -> getString(R.string.rime_schema_menu)
                 "rime_sync" -> getString(R.string.rime_sync_user_dictionary)

@@ -40,7 +40,7 @@ class CandidateActionGuardTest {
         ReflectionHelpers.getField<AtomicLong>(backend, "epoch").set(7)
         ReflectionHelpers.setField(publicationState, "candidateVersion", 20L)
         ReflectionHelpers.setField(backend, "started", true)
-        ReflectionHelpers.setField(backend, "schemas", listOf("fixture" to "Fixture"))
+        ReflectionHelpers.setField(backend, "schemas", listOf(RimeSchema("fixture", "Fixture")))
         ReflectionHelpers.setField(backend, "snapshot", snapshot())
         ReflectionHelpers.getField<InputKeyGate>(backend, "keyGate").apply {
             running(); invalidate(7); prepare(7, true); resolve(7, true)
@@ -112,11 +112,11 @@ class CandidateActionGuardTest {
 
     @Test fun aQueuedSchemaSelectionIsRejectedAfterAnEditorChange() = queuedChange(
         { backend.invalidateInputSession() },
-        { backend.activateSchemaActionIfCurrent(100, 7) }
+        { backend.selectRimeSchema("fixture", 7) }
     )
 
-    @Test fun anUnknownSchemaActionNeverReachesNativeCode() = runBlocking {
-        assertFalse(backend.activateSchemaActionIfCurrent(101, 7))
-        assertFalse(backend.activateSchemaActionIfCurrent(100, 6))
+    @Test fun anUnknownSchemaIdNeverReachesNativeCode() = runBlocking {
+        assertFalse(backend.selectRimeSchema("missing", 7))
+        assertFalse(backend.selectRimeSchema("fixture", 6))
     }
 }

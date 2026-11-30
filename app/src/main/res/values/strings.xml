@@ -292,6 +292,7 @@
     <string name="rime_runtime_settings_switching">Applying scheme settings…</string>
     <string name="rime_runtime_settings_saved">Scheme settings applied</string>
     <string name="rime_runtime_settings_failed">Failed to apply scheme settings</string>
+    <string name="rime_runtime_settings_retry">Unable to load settings. Tap to retry.</string>
     <string name="rime_settings_expanded">Expanded</string>
     <string name="rime_settings_collapsed">Collapsed</string>
     <string name="rime_setting_fixed_value">%1$s · Fixed</string>
@@ -399,7 +400,7 @@
     <string name="space_behavior_voice_input">Switch to voice input</string>
     <string name="space_behavior_voice_input_hold">Voice input (hold to talk)</string>
     <string name="space_bar_password_hint">(Password)</string>
-    <string name="show_lang_switch_key">Show language switch key</string>
+    <string name="show_lang_switch_key">Show schema switch key</string>
     <string name="horizontal_candidate_style">Horizontal candidate style</string>
     <string name="horizontal_candidate_never_fill">Never fill width</string>
     <string name="horizontal_candidate_auto_fill">Fill width on demand</string>
@@ -431,6 +432,8 @@
     <string name="kawaii_bar_section">Kawaii Bar (Top Row)</string>
     <string name="status_area_section">Status Area (Menu)</string>
     <string name="language_switch">Language Switch</string>
+    <string name="rime_schema_cycle">Cycle Rime schema</string>
+    <string name="ascii_mode_toggle">Toggle Chinese/Latin mode</string>
     <string name="switch_input_method">Switch Input Method</string>
     <string name="all_buttons_added">All available buttons have been added</string>
     <string name="add_button_to_section_title">Add to Section</string>
@@ -1331,4 +1334,5 @@
     <string name="settings_rime_section_engine">Engine and schemes</string>
     <string name="settings_rime_section_data">Data management</string>
     <string name="settings_rime_section_maintenance">Maintenance</string>
+    <string name="rime_schema_switching">Switching schema…</string>
 </resources>

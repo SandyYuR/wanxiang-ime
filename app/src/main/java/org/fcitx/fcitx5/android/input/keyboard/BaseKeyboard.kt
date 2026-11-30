@@ -409,11 +409,33 @@ abstract class BaseKeyboard(
     // LinearLayout + rowHeightPercent 高度逻辑。高度变化（浮动 resize）时由 layout
     // 回调重算每个 item 高度，按钮之间不留空隙。
     private var auxBarScrollableContainer: LinearLayout? = null
+    private var auxBarPinnedRv: RecyclerView? = null
+    private var auxBarShellSignature: AuxBarShellSignature? = null
+    private var currentAuxBarActions: List<AuxBarAction> = emptyList()
+    private var lastRenderedAuxBarPosition: AuxBarPosition? = null
+    private var auxBarScrollableItemDefs: List<KeyDef> = emptyList()
     // 自定义按键 scrollable 区里实际展示的 item view 列表；高度变化时逐个重设
     // LayoutParams 高度（浮动 resize 过程中容器高度连续变化，直接写 px 高度更跟手）。
     private val auxBarScrollableItemViews = mutableListOf<View>()
     // 与 [auxBarScrollableItemViews] 一一对应的自定义行高（KeyDef.rowHeightPercent）。
     private val auxBarScrollableItemRowHeights = mutableListOf<Float?>()
+
+    private data class AuxBarShellSignature(
+        val position: AuxBarPosition,
+        val orientation: Int,
+        val verticalMargin: Int,
+        val horizontalMargin: Int,
+        val keyTextSize: Float,
+        val fontGeneration: Long,
+        val horizontalGapScale: Float,
+        val composing: Boolean,
+        val keyBorder: Boolean,
+        val keyBorderStroke: Boolean,
+        val keyRippleEffect: Boolean,
+        val keyRadius: Int,
+        val specialKeyOvalShape: Boolean,
+        val expandKeypressArea: Boolean
+    )
     // scrollable 容器高度变化时重排自定义按键高度；挂在容器自身上，随容器一起回收。
     private val auxBarScrollableContainerLayoutListener =
         View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -454,7 +476,8 @@ abstract class BaseKeyboard(
 
     private data class ReusableRows(
         val defs: List<List<KeyDef>>,
-        val containers: List<ConstraintLayout>
+        val containers: List<ConstraintLayout>,
+        val styleSignature: String
     )
 
     // Rows built by a previous reload are cached per layout/style signature and reused on
@@ -469,7 +492,8 @@ abstract class BaseKeyboard(
     private var lastRowsSignature: String? = null
 
     private companion object {
-        const val MAX_CACHED_ROWS = 12
+        const val MAX_CACHED_ROWS = 16
+        const val PREWARM_IDLE_GRACE_MS = 180L
     }
 
     private var lastSplitLandscapeState = false
@@ -491,6 +515,7 @@ abstract class BaseKeyboard(
 
     /** Active pointer targets for the custom touch dispatch workaround. */
     private val touchTargets = hashMapOf<Int, TouchTarget>()
+    private var lastKeyActionUptimeMs = 0L
 
     /**
      * Compose-aware views whose recreation was deferred because a finger was on them.
@@ -527,20 +552,25 @@ abstract class BaseKeyboard(
      */
     protected abstract fun currentLayoutSignature(): String
 
-    private fun currentRowsSignature(variant: LayoutVariant, splitKeyAreaScale: Float): String {
+    private fun currentRowsSignature(variant: LayoutVariant, splitKeyAreaScale: Float): String =
+        currentLayoutSignature() + "|" + currentRowsStyleSignature(variant, splitKeyAreaScale)
+
+    /**
+     * Properties baked into a row's KeyViews or geometry, excluding the input-scheme identity.
+     * This lets a different scheme reuse an unchanged row without crossing style/geometry states.
+     */
+    private fun currentRowsStyleSignature(variant: LayoutVariant, splitKeyAreaScale: Float): String {
         val prefs = ThemeManager.prefs
         return buildString {
-            append(currentLayoutSignature())
-            append("|split:").append(variant.isSplit)
-            // 分体中间键复制开关影响行结构，纳入签名以免切换后复用到旧的行集合。
+            append("split:").append(variant.isSplit)
+            // 分体中间键复制开关影响行结构，不能复用旧的行集合。
             append("|splitDup:").append(
                 variant.isSplit && AppPrefs.getInstance().keyboard.splitKeyboardDuplicateMiddleKey.getValue()
             )
-            // 中缝对齐开关改变的是每一枚键的**宽度**（见 buildSplitRow），同样不能复用旧行。
+            // 中缝对齐改变每枚键的宽度，不能沿用旧行的 LayoutParams。
             append("|splitAlign:").append(
                 variant.isSplit && AppPrefs.getInstance().keyboard.splitKeyboardAlignHalves.getValue()
             )
-            // 形态决定用哪份行集合（横屏/分体可能有各自的排列），必须进签名。
             append("|variant:").append(variant.name)
             append("|orient:").append(resources.configuration.orientation)
             append("|composing:").append(composing)
@@ -556,10 +586,19 @@ abstract class BaseKeyboard(
             append("|expandKeys:").append(AppPrefs.getInstance().keyboard.expandKeypressArea.getValue())
             append("|splitGap:").append(splitKeyboardManager.getSplitGapPercent())
             append("|splitKeyAreaScale:").append(splitKeyAreaScale)
-            // Rows are baked with the typefaces served at build time. Bump the signature
-            // whenever the served font data changes so rows built while a font reload was
-            // still in flight are rebuilt with the new fonts instead of being reused.
+            // Rows are baked with the typefaces served at build time.
             append("|fontGen:").append(FontProviders.fontGeneration)
+        }
+    }
+
+    /** Stable style key for idle-time row preparation (compose presentation is always the base state). */
+    internal fun prewarmStyleSignature(variant: LayoutVariant): String {
+        val previousComposing = composing
+        composing = false
+        return try {
+            currentRowsStyleSignature(variant, 1f)
+        } finally {
+            composing = previousComposing
         }
     }
 
@@ -571,94 +610,182 @@ abstract class BaseKeyboard(
      * Validate every row before changing either registry. This keeps a stale cache entry
      * from leaving partially registered state behind when the caller falls back to a rebuild.
      */
-    private fun registerReusableRowState(rows: List<List<KeyDef>>, containers: List<ConstraintLayout>): Boolean {
+    private fun collectReusableRowState(
+        rowDefs: List<KeyDef>,
+        container: ConstraintLayout
+    ): List<Pair<KeyDef, KeyView>>? {
+        val keyViews = container.children.mapNotNull { it as? KeyView }.toList()
+        if (keyViews.size != rowDefs.size) return null
+        val validatedRow = ArrayList<Pair<KeyDef, KeyView>>(rowDefs.size)
+        rowDefs.forEachIndexed { keyIndex, def ->
+            val keyView = keyViews[keyIndex]
+            val matchesDef = keyView.def === def.appearance ||
+                def.composeOverride?.appearance === keyView.def
+            if (!matchesDef) return null
+            validatedRow += def to keyView
+        }
+        return validatedRow
+    }
+
+    private fun registerReusableRowEntries(row: List<Pair<KeyDef, KeyView>>) {
+        row.forEach { (def, keyView) ->
+            if (keyView.statisticsKeyLabel != null) {
+                statisticsKeys[keyView] = Unit
+                keyView.onStatisticsPress = ::recordStatisticsPress
+            }
+            if (def is SpaceKey || def is MiniSpaceKey) {
+                // The pref is read once, when the view is built, so a reused row carries
+                // the values from whenever it was first created: toggling "swipe space to
+                // move cursor" had no effect on any layout already in the cache until the
+                // app restarted. Re-register and re-apply both the flag and the thresholds,
+                // and keep the recorded baseline in step (see [gestureBaselines]).
+                val swipeAction = (def as? SpaceKey)?.swipe
+                registerSpaceKeyEntry(keyView, swipeAction)
+                keyView.swipeEnabled = spaceSwipeEnabledFor(swipeAction)
+                applySpaceSwipeThresholds(keyView, swipeAction)
+                // 复用行不会走 applyBehaviorPopupBindings，重复绑定要在这一起重放
+                // （与划动开关同一理由：视图保留着上次创建时的值）。
+                applySpaceRepeatBinding(keyView)
+                gestureBaselines[keyView]?.let { baseline ->
+                    gestureBaselines[keyView] = baseline.copy(
+                        swipeEnabled = keyView.swipeEnabled,
+                        swipeThresholdX = keyView.swipeThresholdX,
+                        swipeThresholdY = keyView.swipeThresholdY
+                    )
+                }
+            }
+            if (def.composeOverride != null) {
+                // Use the baseline recorded when this view was built. Deriving it from the
+                // view here would capture the *wrapped* gesture listener installed by the
+                // last applyBehaviorPopupBindings, so each reuse nested another layer and
+                // the chain grew without bound.
+                val baseline = gestureBaselines[keyView] ?: GestureBaseline(
+                    swipeEnabled = keyView.swipeEnabled,
+                    swipeRepeatEnabled = keyView.swipeRepeatEnabled,
+                    swipeThresholdX = keyView.swipeThresholdX,
+                    swipeThresholdY = keyView.swipeThresholdY,
+                    onGestureListener = keyView.onGestureListener
+                )
+                composeAwareKeys += ComposeAwareKey(def, keyView, baseline)
+            }
+        }
+    }
+
+    private fun registerReusableRowState(rowDefs: List<KeyDef>, container: ConstraintLayout): Boolean {
+        val validatedRow = collectReusableRowState(rowDefs, container) ?: return false
+        registerReusableRowEntries(validatedRow)
+        return true
+    }
+
+    private fun registerReusableRowState(
+        rows: List<List<KeyDef>>,
+        containers: List<ConstraintLayout>
+    ): Boolean {
         val validatedRows = ArrayList<List<Pair<KeyDef, KeyView>>>(rows.size)
         rows.forEachIndexed { rowIndex, rowDefs ->
             val container = containers.getOrNull(rowIndex) ?: return false
-            val keyViews = container.children.mapNotNull { it as? KeyView }.toList()
-            if (keyViews.size != rowDefs.size) return false
-            val validatedRow = ArrayList<Pair<KeyDef, KeyView>>(rowDefs.size)
-            rowDefs.forEachIndexed { keyIndex, def ->
-                val keyView = keyViews[keyIndex]
-                val matchesDef = keyView.def === def.appearance ||
-                    def.composeOverride?.appearance === keyView.def
-                if (!matchesDef) return false
-                validatedRow += def to keyView
-            }
-            validatedRows += validatedRow
+            validatedRows += collectReusableRowState(rowDefs, container) ?: return false
         }
+        // Validate the complete row set before mutating either registry. A stale cache entry
+        // must not leave partially registered state behind when the caller falls back.
+        validatedRows.forEach(::registerReusableRowEntries)
+        return true
+    }
 
-        validatedRows.forEach { row ->
-            row.forEach { (def, keyView) ->
-                if (def is SpaceKey || def is MiniSpaceKey) {
-                    // The pref is read once, when the view is built, so a reused row carries
-                    // the values from whenever it was first created: toggling "swipe space to
-                    // move cursor" had no effect on any layout already in the cache until the
-                    // app restarted. Re-register and re-apply both the flag and the thresholds,
-                    // and keep the recorded baseline in step (see [gestureBaselines]).
-                    val swipeAction = (def as? SpaceKey)?.swipe
-                    registerSpaceKeyEntry(keyView, swipeAction)
-                    keyView.swipeEnabled = spaceSwipeEnabledFor(swipeAction)
-                    applySpaceSwipeThresholds(keyView, swipeAction)
-                    // 复用行不会走 applyBehaviorPopupBindings，重复绑定要在这一起重放
-                    // （与划动开关同一理由：视图保留着上次创建时的值）。
-                    applySpaceRepeatBinding(keyView)
-                    gestureBaselines[keyView]?.let { baseline ->
-                        gestureBaselines[keyView] = baseline.copy(
-                            swipeEnabled = keyView.swipeEnabled,
-                            swipeThresholdX = keyView.swipeThresholdX,
-                            swipeThresholdY = keyView.swipeThresholdY
-                        )
+    private fun sameKeyDefList(first: List<KeyDef>, second: List<KeyDef>): Boolean =
+        first.size == second.size && first.indices.all { first[it] === second[it] }
+
+    /**
+     * Build detached key rows for a default layout during an idle frame. The resulting rows use
+     * the same signature and LRU as normal reloads, so switching to that layout only has to attach
+     * already-created views. Registries are populated later by registerReusableRowState().
+     */
+    internal fun prewarmLayoutRows(
+        layoutSignature: String,
+        rows: List<List<KeyDef>>,
+        variant: LayoutVariant,
+        auxBarConfig: AuxBarConfig?
+    ) {
+        if (rows.isEmpty()) return
+        val previousComposing = composing
+        composing = false
+        try {
+            val splitKeyAreaScale =
+                auxBarConfig?.resolveKeyAreaScale(variant, splitGapPercent()) ?: 1f
+            val effectiveRows = if (variant.isSplit) splitRowsForLayout(rows) else rows
+            val rowStyleSignature = currentRowsStyleSignature(variant, splitKeyAreaScale)
+            val rowsSignature = "$layoutSignature|$rowStyleSignature"
+            val cachedRows = reusableRowsCache[rowsSignature]
+            if (cachedRows != null && cachedRows.defs === effectiveRows &&
+                cachedRows.styleSignature == rowStyleSignature
+            ) {
+                return
+            }
+
+            // Keep the visible layout hot in the LRU while defaults are prepared in the background.
+            lastRowsSignature?.let { reusableRowsCache[it] }
+            val candidates = reusableRowsCache.values
+                .asSequence()
+                .filter { it.styleSignature == rowStyleSignature }
+                .flatMap { cached ->
+                    cached.defs.indices.asSequence().map { index ->
+                        cached.defs[index] to cached.containers[index]
                     }
                 }
-                if (def.composeOverride != null) {
-                    // Use the baseline recorded when this view was built. Deriving it from the
-                    // view here would capture the *wrapped* gesture listener installed by the
-                    // last applyBehaviorPopupBindings, so each reuse nested another layer and
-                    // the chain grew without bound.
-                    val baseline = gestureBaselines[keyView] ?: GestureBaseline(
-                        swipeEnabled = keyView.swipeEnabled,
-                        swipeRepeatEnabled = keyView.swipeRepeatEnabled,
-                        swipeThresholdX = keyView.swipeThresholdX,
-                        swipeThresholdY = keyView.swipeThresholdY,
-                        onGestureListener = keyView.onGestureListener
-                    )
-                    composeAwareKeys += ComposeAwareKey(def, keyView, baseline)
+                .toList()
+            val usedRows = HashSet<ConstraintLayout>()
+            val built = effectiveRows.map { row ->
+                var reused: ConstraintLayout? = null
+                if (row.none { it.composeOverride != null }) {
+                    for ((cachedDefs, container) in candidates) {
+                        if (container in usedRows || !sameKeyDefList(cachedDefs, row)) continue
+                        reused = container
+                        break
+                    }
+                }
+                if (reused != null) {
+                    usedRows += reused
+                    reused
+                } else {
+                    val keyViews = row.map {
+                        createKeyView(
+                            it,
+                            registerComposeAware = false,
+                            registerSpaceKey = false,
+                            registerStatistics = false
+                        )
+                    }.apply {
+                        forEach(::applyConfiguredFonts)
+                    }
+                    if (variant.isSplit && SplitRowLayoutPolicy.shouldSplit(row)) {
+                        buildSplitRow(row, keyViews, splitKeyAreaScale)
+                    } else {
+                        buildRegularRow(row, keyViews)
+                    }
                 }
             }
+            reusableRowsCache[rowsSignature] =
+                ReusableRows(effectiveRows, built, rowStyleSignature)
+        } finally {
+            composing = previousComposing
         }
-        return true
     }
 
     protected open fun reloadLayout() {
         dismissBackspaceClearPopup()
         val startedAt = SystemClock.elapsedRealtime()
-        // Detach ripple-occluder listeners from views of the outgoing tree before it is
-        // discarded or cached; the ripple view itself is recreated on every reload.
+        // Keep the ripple layer attached across layout changes: detaching it clears active
+        // ripples and was one cause of the transition appearing to disappear on rapid switches.
         keyboardWaterRippleView?.setOccluders(emptyList())
-        // Cached rows are nested in mainGridContainer rather than directly in this view.
-        // Removing the main grid does not clear the rows' parent, so detach them explicitly
-        // before a cached row is added to the new grid.
-        reusableRowsCache.values
-            .flatMap { it.containers }
-            .distinct()
-            .forEach { row ->
-                (row.parent as? ViewGroup)?.removeView(row)
+        // Keep the currently attached rows in place until the target layout is known.
+        // The row reconciliation below moves only changed rows and leaves shared rows attached.
+        val previousKeyRows = if (::keyRows.isInitialized) keyRows.toList() else emptyList()
+        if (keyboardWaterRippleView == null) {
+            keyboardWaterRippleView = KeyboardWaterRippleView(context).also { rippleView ->
+                add(rippleView, lParams(matchParent, matchParent))
             }
-        removeAllViews()
-        auxBarInnerContainer = null
-        auxBarScrollableAdapter = null
-        auxBarPinnedAdapter = null
-        auxBarScrollableRv = null
-        auxBarScrollableContainer = null
-        auxBarScrollableItemViews.clear()
-        auxBarScrollableItemRowHeights.clear()
-        auxBarKeyAdapter = null
-        mainGridContainer = null
-        cachedWaterRippleColor = null
-        keyboardWaterRippleView = KeyboardWaterRippleView(context).also { rippleView ->
-            add(rippleView, lParams(matchParent, matchParent))
         }
+        cachedWaterRippleColor = null
         spaceKeys.clear()
         // Drop queued recreations *before* releasing touch targets: that release flushes the
         // queue, and the rows about to be rebuilt (or re-registered) supersede it anyway —
@@ -687,27 +814,57 @@ abstract class BaseKeyboard(
         rowHeightPercents = resolveRowHeightPercents(effectiveRows)
 
         val rowsSignature = currentRowsSignature(currentLayoutVariant, splitKeyAreaScale)
+        val rowStyleSignature = currentRowsStyleSignature(currentLayoutVariant, splitKeyAreaScale)
         val cachedRows = reusableRowsCache[rowsSignature]
-        // Reuse only when the cached rows were built from the exact same KeyDef instances;
-        // providers that re-create defs on every call (e.g. the builtin fallback layout)
-        // then rebuild instead of silently re-registering mismatched state.
         keyRows = if (cachedRows != null && cachedRows.defs === effectiveRows &&
+            cachedRows.styleSignature == rowStyleSignature &&
             registerReusableRowState(effectiveRows, cachedRows.containers)
         ) {
             cachedRows.containers
         } else {
-            val built = effectiveRows.map { row ->
-                val keyViews = row.map(::createKeyView).apply {
-                    // Batch apply fontset mappings for all key labels.
-                    forEach(::applyConfiguredFonts)
+            // Reuse a row only when every KeyDef is the same instance and the view-baked style
+            // signature matches. Equality by value is insufficient: KeyViews retain their
+            // original behavior bindings and appearance objects.
+            val candidates = reusableRowsCache.values
+                .asSequence()
+                .filter { it.styleSignature == rowStyleSignature }
+                .flatMap { cached ->
+                    cached.defs.indices.asSequence().map { index ->
+                        cached.defs[index] to cached.containers[index]
+                    }
                 }
-                if (splitLayout && SplitRowLayoutPolicy.shouldSplit(row)) {
-                    buildSplitRow(row, keyViews, splitKeyAreaScale)
+                .toList()
+            val usedRows = HashSet<ConstraintLayout>()
+            val built = effectiveRows.map { row ->
+                var reused: ConstraintLayout? = null
+                // Composition updates mutate compose-aware KeyViews in place. Never share
+                // those rows between different cached layouts: a hidden cache entry would
+                // otherwise retain the active layout's mutated appearance.
+                if (row.none { it.composeOverride != null }) {
+                    for ((cachedDefs, container) in candidates) {
+                        if (container in usedRows || !sameKeyDefList(cachedDefs, row)) continue
+                        if (registerReusableRowState(row, container)) {
+                            reused = container
+                            break
+                        }
+                    }
+                }
+                if (reused != null) {
+                    usedRows += reused
+                    reused
                 } else {
-                    buildRegularRow(row, keyViews)
+                    val keyViews = row.map(::createKeyView).apply {
+                        // Batch apply fontset mappings for all key labels.
+                        forEach(::applyConfiguredFonts)
+                    }
+                    if (splitLayout && SplitRowLayoutPolicy.shouldSplit(row)) {
+                        buildSplitRow(row, keyViews, splitKeyAreaScale)
+                    } else {
+                        buildRegularRow(row, keyViews)
+                    }
                 }
             }
-            reusableRowsCache[rowsSignature] = ReusableRows(effectiveRows, built)
+            reusableRowsCache[rowsSignature] = ReusableRows(effectiveRows, built, rowStyleSignature)
             built
         }
         lastRowsSignature = rowsSignature
@@ -727,23 +884,6 @@ abstract class BaseKeyboard(
             val hMargin = dp(
                 (if (isLandscape) keyPrefs.keyHorizontalMarginLandscape else keyPrefs.keyHorizontalMargin).getValue()
             )
-            val auxBarInnerLayout = constraintLayout()
-            // 横向（Top/Bottom）与纵向（Left/Right）tabs 都使用 RecyclerView；
-            // 纵向自定义辅助按键仍由下方的 LinearLayout 单独承载。
-            val scrollableRv = recyclerView {
-                layoutManager = LinearLayoutManager(context).apply {
-                    orientation = if (isVertical) {
-                        LinearLayoutManager.VERTICAL
-                    } else {
-                        LinearLayoutManager.HORIZONTAL
-                    }
-                }
-                isNestedScrollingEnabled = isVertical
-                overScrollMode = OVER_SCROLL_NEVER
-                isVerticalScrollBarEnabled = false
-                isHorizontalScrollBarEnabled = false
-                if (isVertical) addOnLayoutChangeListener(auxBarScrollableRvLayoutListener)
-            }
             // Use the dominant text size in the current layout instead of the first
             // textual key, which may be a small special key.
             val keyTextSize = rows.asSequence()
@@ -753,83 +893,143 @@ abstract class BaseKeyboard(
                 .eachCount()
                 .maxByOrNull { it.value }
                 ?.key ?: 16f
-            val scrollableAdapter = AuxBarAdapter(theme, vMargin, hMargin, auxBarConfig.position, keyTextSize) { action ->
-                keyActionListener?.onKeyAction(KeyAction.AuxBarTrigger(action.tabTarget), KeyActionListener.Source.Keyboard)
-            }
-            scrollableRv.adapter = scrollableAdapter
-            val keyAdapter = AuxBarKeyAdapter(
-                vertical = isVertical,
-                keyViewFactory = { def ->
-                    createKeyView(def, registerComposeAware = false).also { keyView ->
-                        applyConfiguredFonts(keyView)
-                        // 辅助栏按键与主键盘按键共用同一套水波纹：不挂这个回调时，点九键
-                        // 左侧辅助栏（？ ! " 符）完全不出波纹。中心仍由 requestKeyRipple
-                        // 按窗口坐标换算，辅助栏整体偏移、纵向均分高度都不影响落点。
-                        keyView.onWaterRippleRequest = { view, _, _ -> requestKeyRipple(view) }
+            val shellSignature = AuxBarShellSignature(
+                position = auxBarConfig.position,
+                orientation = resources.configuration.orientation,
+                verticalMargin = vMargin,
+                horizontalMargin = hMargin,
+                keyTextSize = keyTextSize,
+                fontGeneration = FontProviders.fontGeneration,
+                horizontalGapScale = horizontalGapScale,
+                composing = composing,
+                keyBorder = keyPrefs.keyBorder.getValue(),
+                keyBorderStroke = keyPrefs.keyBorderStroke.getValue(),
+                keyRippleEffect = keyPrefs.keyRippleEffect.getValue(),
+                keyRadius = keyPrefs.keyRadius.getValue(),
+                specialKeyOvalShape = keyPrefs.specialKeyOvalShape.getValue(),
+                expandKeypressArea = AppPrefs.getInstance().keyboard.expandKeypressArea.getValue()
+            )
+            val reuseAuxBar = auxBarInnerContainer != null && auxBarShellSignature == shellSignature
+            if (!reuseAuxBar) {
+                removeAuxBarShell()
+                val auxBarInnerLayout = constraintLayout()
+                val scrollableRv = recyclerView {
+                    layoutManager = LinearLayoutManager(context).apply {
+                        orientation = if (isVertical) LinearLayoutManager.VERTICAL else LinearLayoutManager.HORIZONTAL
+                    }
+                    isNestedScrollingEnabled = isVertical
+                    overScrollMode = OVER_SCROLL_NEVER
+                    isVerticalScrollBarEnabled = false
+                    isHorizontalScrollBarEnabled = false
+                    if (isVertical) addOnLayoutChangeListener(auxBarScrollableRvLayoutListener)
+                }
+                val scrollableAdapter = AuxBarAdapter(
+                    theme, vMargin, hMargin, auxBarConfig.position, keyTextSize
+                ) { action ->
+                    keyActionListener?.onKeyAction(
+                        KeyAction.AuxBarTrigger(action.tabTarget),
+                        KeyActionListener.Source.Keyboard
+                    )
+                }
+                scrollableRv.adapter = scrollableAdapter
+                val keyAdapter = AuxBarKeyAdapter(
+                    vertical = isVertical,
+                    keyViewFactory = { def ->
+                        createKeyView(def, registerComposeAware = false).also { keyView ->
+                            applyConfiguredFonts(keyView)
+                            keyView.onWaterRippleRequest = { view, _, _ -> requestKeyRipple(view) }
+                        }
+                    }
+                )
+                val pinnedRv = recyclerView {
+                    layoutManager = LinearLayoutManager(context).apply {
+                        orientation = if (isVertical) LinearLayoutManager.VERTICAL else LinearLayoutManager.HORIZONTAL
+                    }
+                    isNestedScrollingEnabled = false
+                    overScrollMode = OVER_SCROLL_NEVER
+                    isVerticalScrollBarEnabled = false
+                    isHorizontalScrollBarEnabled = false
+                }
+                val pinnedAdapter = AuxBarAdapter(
+                    theme, vMargin, hMargin, auxBarConfig.position, keyTextSize
+                ) { action ->
+                    keyActionListener?.onKeyAction(
+                        KeyAction.AuxBarTrigger(action.tabTarget),
+                        KeyActionListener.Source.Keyboard
+                    )
+                }
+                pinnedRv.adapter = pinnedAdapter
+
+                if (isVertical) {
+                    scrollableRv.visibility = View.GONE
+                    val scrollableContainer = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        addOnLayoutChangeListener(auxBarScrollableContainerLayoutListener)
+                    }
+                    auxBarScrollableContainer = scrollableContainer
+                    auxBarInnerLayout.add(scrollableRv, lParams {
+                        topOfParent()
+                        bottomOfParent()
+                        centerHorizontally()
+                        above(pinnedRv)
+                    })
+                    auxBarInnerLayout.add(scrollableContainer, lParams {
+                        topOfParent()
+                        bottomOfParent()
+                        centerHorizontally()
+                        above(pinnedRv)
+                    })
+                    auxBarInnerLayout.add(pinnedRv, lParams(height = wrapContent) {
+                        bottomOfParent()
+                        centerHorizontally()
+                        topMargin = vMargin
+                    })
+                } else {
+                    auxBarInnerLayout.add(scrollableRv, lParams {
+                        topOfParent()
+                        bottomOfParent()
+                        leftOfParent()
+                        rightToLeftOf(pinnedRv)
+                    })
+                    auxBarInnerLayout.add(pinnedRv, lParams(width = wrapContent) {
+                        topOfParent()
+                        bottomOfParent()
+                        rightOfParent()
+                        leftMargin = hMargin
+                    })
+                }
+
+                auxBarInnerContainer = auxBarInnerLayout
+                auxBarScrollableAdapter = scrollableAdapter
+                auxBarPinnedAdapter = pinnedAdapter
+                auxBarScrollableRv = scrollableRv
+                auxBarPinnedRv = pinnedRv
+                auxBarKeyAdapter = keyAdapter
+                auxBarShellSignature = shellSignature
+                if (!isVertical) {
+                    post {
+                        auxBarScrollableAdapter?.let { adapter ->
+                            auxBarScrollableRv?.let { rv -> adapter.applyConfiguredFonts(rv) }
+                        }
+                        auxBarPinnedAdapter?.let { adapter ->
+                            auxBarPinnedRv?.let { rv -> adapter.applyConfiguredFonts(rv) }
+                        }
                     }
                 }
-            )
-            val pinnedRv = recyclerView {
-                layoutManager = LinearLayoutManager(context).apply {
-                    orientation = if (isVertical) LinearLayoutManager.VERTICAL else LinearLayoutManager.HORIZONTAL
-                }
-                isNestedScrollingEnabled = false
-                overScrollMode = OVER_SCROLL_NEVER
-                isVerticalScrollBarEnabled = false
-                isHorizontalScrollBarEnabled = false
-            }
-            val pinnedAdapter = AuxBarAdapter(theme, vMargin, hMargin, auxBarConfig.position, keyTextSize) { action ->
-                keyActionListener?.onKeyAction(KeyAction.AuxBarTrigger(action.tabTarget), KeyActionListener.Source.Keyboard)
-            }
-            pinnedRv.adapter = pinnedAdapter
-
-            // 纵向（Left/Right）辅助栏：tabs 使用 RecyclerView，自定义辅助按键继续使用
-            // LinearLayout；二者共享同一块 scrollable 区域并通过可见性切换，均位于 pinned 区域之上。
-            if (isVertical) {
-                scrollableRv.visibility = View.GONE
-                val scrollableContainer = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    addOnLayoutChangeListener(auxBarScrollableContainerLayoutListener)
-                }
-                auxBarScrollableContainer = scrollableContainer
-                auxBarScrollableItemViews.clear()
-                auxBarScrollableItemRowHeights.clear()
-                auxBarInnerLayout.add(scrollableRv, lParams {
-                    topOfParent()
-                    bottomOfParent()
-                    centerHorizontally()
-                    above(pinnedRv)
-                })
-                auxBarInnerLayout.add(scrollableContainer, lParams {
-                    topOfParent()
-                    bottomOfParent()
-                    centerHorizontally()
-                    above(pinnedRv)
-                })
-                auxBarInnerLayout.add(pinnedRv, lParams(height = wrapContent) {
-                    bottomOfParent()
-                    centerHorizontally()
-                    topMargin = vMargin
-                })
-            } else {
-                auxBarInnerLayout.add(scrollableRv, lParams {
-                    topOfParent()
-                    bottomOfParent()
-                    leftOfParent()
-                    rightToLeftOf(pinnedRv)
-                })
-                auxBarInnerLayout.add(pinnedRv, lParams(width = wrapContent) {
-                    topOfParent()
-                    bottomOfParent()
-                    rightOfParent()
-                    leftMargin = hMargin
-                })
             }
 
-            val mainGrid = constraintLayout()
+            val auxBarInnerLayout = requireNotNull(auxBarInnerContainer)
+            val mainGrid = mainGridContainer ?: constraintLayout().also { mainGridContainer = it }
+            previousKeyRows.filter { it !in keyRows }.forEach { row ->
+                (row.parent as? ViewGroup)?.removeView(row)
+            }
+            for (childIndex in mainGrid.childCount - 1 downTo 0) {
+                val child = mainGrid.getChildAt(childIndex)
+                if (child !in keyRows) mainGrid.removeViewAt(childIndex)
+            }
             keyRows.forEachIndexed { index, row ->
-                mainGrid.add(row, lParams {
+                val rowLayoutParams = lParams {
                     height = 0
                     verticalWeight = rowHeightPercents.getOrElse(index) { 1f }
                     if (index == 0) topOfParent()
@@ -837,74 +1037,83 @@ abstract class BaseKeyboard(
                     if (index == keyRows.size - 1) bottomOfParent()
                     else above(keyRows[index + 1])
                     centerHorizontally()
-                })
+                }
+                if (row.parent !== mainGrid) {
+                    (row.parent as? ViewGroup)?.removeView(row)
+                    mainGrid.add(row, rowLayoutParams)
+                } else {
+                    row.layoutParams = rowLayoutParams
+                }
             }
 
             val sizeFraction = auxBarConfig.resolveSizeFraction(currentLayoutVariant, splitGapPercent())
-            when (auxBarConfig.position) {
-                AuxBarPosition.Left -> {
-                    add(auxBarInnerLayout, lParams {
-                        matchConstraintPercentWidth = sizeFraction
-                        topOfParent(); bottomOfParent(); leftOfParent()
-                    })
-                    add(mainGrid, lParams {
-                        topOfParent(); bottomOfParent(); rightOfParent()
-                        leftToRightOf(auxBarInnerLayout)
-                    })
+            val auxBarLayoutParams = when (auxBarConfig.position) {
+                AuxBarPosition.Left -> lParams {
+                    matchConstraintPercentWidth = sizeFraction
+                    topOfParent(); bottomOfParent(); leftOfParent()
                 }
-                AuxBarPosition.Right -> {
-                    add(auxBarInnerLayout, lParams {
-                        matchConstraintPercentWidth = sizeFraction
-                        topOfParent(); bottomOfParent(); rightOfParent()
-                    })
-                    add(mainGrid, lParams {
-                        topOfParent(); bottomOfParent(); leftOfParent()
-                        rightToLeftOf(auxBarInnerLayout)
-                    })
+                AuxBarPosition.Right -> lParams {
+                    matchConstraintPercentWidth = sizeFraction
+                    topOfParent(); bottomOfParent(); rightOfParent()
                 }
-                AuxBarPosition.Top -> {
-                    add(auxBarInnerLayout, lParams {
-                        matchConstraintPercentHeight = sizeFraction
-                        topOfParent(); leftOfParent(); rightOfParent()
-                    })
-                    add(mainGrid, lParams {
-                        bottomOfParent(); leftOfParent(); rightOfParent()
-                        below(auxBarInnerLayout)
-                    })
+                AuxBarPosition.Top -> lParams {
+                    matchConstraintPercentHeight = sizeFraction
+                    topOfParent(); leftOfParent(); rightOfParent()
                 }
-                AuxBarPosition.Bottom -> {
-                    add(auxBarInnerLayout, lParams {
-                        matchConstraintPercentHeight = sizeFraction
-                        bottomOfParent(); leftOfParent(); rightOfParent()
-                    })
-                    add(mainGrid, lParams {
-                        topOfParent(); leftOfParent(); rightOfParent()
-                        above(auxBarInnerLayout)
-                    })
+                AuxBarPosition.Bottom -> lParams {
+                    matchConstraintPercentHeight = sizeFraction
+                    bottomOfParent(); leftOfParent(); rightOfParent()
                 }
+                AuxBarPosition.AbovePreedit -> error("AbovePreedit does not have an in-keyboard shell")
             }
-            auxBarInnerContainer = auxBarInnerLayout
-            auxBarScrollableAdapter = scrollableAdapter
-            auxBarPinnedAdapter = pinnedAdapter
-            auxBarScrollableRv = scrollableRv
-            auxBarKeyAdapter = keyAdapter
-            mainGridContainer = mainGrid
-            // Keep aux bar usable before first candidate update (e.g. in preview or idle startup):
-            // if no tabs are available, show configured fallback keys immediately.
-            applyAuxBarContent(emptyList(), emptyList())
-            if (!isVertical) {
-                post {
-                    auxBarScrollableAdapter?.let { adapter ->
-                        auxBarScrollableRv?.let { rv -> adapter.applyConfiguredFonts(rv) }
-                    }
-                    auxBarPinnedAdapter?.let { adapter ->
-                        auxBarScrollableRv?.let { rv -> adapter.applyConfiguredFonts(rv) }
-                    }
+            val mainGridLayoutParams = when (auxBarConfig.position) {
+                AuxBarPosition.Left -> lParams {
+                    topOfParent(); bottomOfParent(); rightOfParent()
+                    leftToRightOf(auxBarInnerLayout)
                 }
+                AuxBarPosition.Right -> lParams {
+                    topOfParent(); bottomOfParent(); leftOfParent()
+                    rightToLeftOf(auxBarInnerLayout)
+                }
+                AuxBarPosition.Top -> lParams {
+                    bottomOfParent(); leftOfParent(); rightOfParent()
+                    below(auxBarInnerLayout)
+                }
+                AuxBarPosition.Bottom -> lParams {
+                    topOfParent(); leftOfParent(); rightOfParent()
+                    above(auxBarInnerLayout)
+                }
+                AuxBarPosition.AbovePreedit -> error("AbovePreedit does not have an in-keyboard grid")
             }
+
+            if (auxBarInnerLayout.parent == null) {
+                val gridIndex = if (mainGrid.parent === this) indexOfChild(mainGrid) else -1
+                addView(auxBarInnerLayout, gridIndex.takeIf { it >= 0 } ?: childCount, auxBarLayoutParams)
+            } else {
+                auxBarInnerLayout.layoutParams = auxBarLayoutParams
+            }
+            if (mainGrid.parent == null) {
+                add(mainGrid, mainGridLayoutParams)
+            } else {
+                mainGrid.layoutParams = mainGridLayoutParams
+            }
+            val actions = currentAuxBarActions
+            val scrollable = actions.takeWhile { !it.isSeparator }
+            val pinned = actions.drop(scrollable.size + 1).filter { !it.isSeparator }
+            applyAuxBarContent(scrollable, pinned)
         } else {
+            removeAuxBarShell()
+            previousKeyRows.filter { it !in keyRows }.forEach { row ->
+                (row.parent as? ViewGroup)?.removeView(row)
+            }
+            mainGridContainer?.let { grid ->
+                for (childIndex in grid.childCount - 1 downTo 0) {
+                    val child = grid.getChildAt(childIndex)
+                    if (child !in keyRows) grid.removeViewAt(childIndex)
+                }
+            }
             keyRows.forEachIndexed { index, row ->
-                add(row, lParams {
+                val rowLayoutParams = lParams {
                     height = 0
                     verticalWeight = rowHeightPercents.getOrElse(index) { 1f }
                     if (index == 0) topOfParent()
@@ -912,9 +1121,21 @@ abstract class BaseKeyboard(
                     if (index == keyRows.size - 1) bottomOfParent()
                     else above(keyRows[index + 1])
                     centerHorizontally()
-                })
+                }
+                if (row.parent !== this) {
+                    (row.parent as? ViewGroup)?.removeView(row)
+                    add(row, rowLayoutParams)
+                } else {
+                    row.layoutParams = rowLayoutParams
+                }
             }
+            mainGridContainer?.let { grid ->
+                (grid.parent as? ViewGroup)?.removeView(grid)
+            }
+            mainGridContainer = null
         }
+
+        notifyAuxBarPositionChange(auxBarConfig?.position)
 
         keyboardWaterRippleView?.setOccluders(
             keyRows.flatMap { row -> row.children.mapNotNull { it as? KeyView }.toList() }
@@ -925,17 +1146,57 @@ abstract class BaseKeyboard(
         )
     }
 
-    fun updateAuxBarActions(actions: List<AuxBarAction>) {
+    private fun removeAuxBarShell() {
+        auxBarScrollableContainer?.removeOnLayoutChangeListener(auxBarScrollableContainerLayoutListener)
+        auxBarScrollableRv?.removeOnLayoutChangeListener(auxBarScrollableRvLayoutListener)
+        auxBarInnerContainer?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        auxBarInnerContainer = null
+        auxBarScrollableAdapter = null
+        auxBarPinnedAdapter = null
+        auxBarScrollableRv = null
+        auxBarPinnedRv = null
+        auxBarScrollableContainer = null
+        auxBarKeyAdapter = null
+        auxBarScrollableItemViews.clear()
+        auxBarScrollableItemRowHeights.clear()
+        auxBarScrollableItemDefs = emptyList()
+        auxBarShellSignature = null
+    }
+
+    private fun notifyAuxBarPositionChange(position: AuxBarPosition?) {
+        val previous = lastRenderedAuxBarPosition
+        if (previous == position) return
+        val actions = currentAuxBarActions
         val scrollable = actions.takeWhile { !it.isSeparator }
         val pinned = actions.drop(scrollable.size + 1).filter { !it.isSeparator }
+        if (position == AuxBarPosition.AbovePreedit) {
+            auxBarListener?.invoke(scrollable, pinned)
+        } else if (previous == AuxBarPosition.AbovePreedit) {
+            auxBarListener?.invoke(emptyList(), emptyList())
+        }
+        lastRenderedAuxBarPosition = position
+    }
+
+    fun updateAuxBarActions(actions: List<AuxBarAction>) {
+        val storedActions = actions.toList()
+        currentAuxBarActions = storedActions
+        val scrollable = storedActions.takeWhile { !it.isSeparator }
+        val pinned = storedActions.drop(scrollable.size + 1).filter { !it.isSeparator }
         val cfg = auxBarConfig
         if (cfg?.position == AuxBarPosition.AbovePreedit) {
             auxBarListener?.invoke(scrollable, pinned)
+            lastRenderedAuxBarPosition = cfg.position
             return
         }
         if (cfg != null) {
             auxBarListener?.invoke(emptyList(), emptyList())
+            lastRenderedAuxBarPosition = cfg.position
             applyAuxBarContent(scrollable, pinned)
+        } else {
+            if (lastRenderedAuxBarPosition == AuxBarPosition.AbovePreedit) {
+                auxBarListener?.invoke(emptyList(), emptyList())
+            }
+            lastRenderedAuxBarPosition = null
         }
     }
 
@@ -974,6 +1235,7 @@ abstract class BaseKeyboard(
             container.removeAllViews()
             auxBarScrollableItemViews.clear()
             auxBarScrollableItemRowHeights.clear()
+            auxBarScrollableItemDefs = emptyList()
             container.visibility = View.GONE
             tabsRv.visibility = View.VISIBLE
             if (tabsRv.adapter !== scrollableAdapter) {
@@ -994,19 +1256,22 @@ abstract class BaseKeyboard(
         container.visibility = View.VISIBLE
         scrollableAdapter.updateActions(emptyList())
         tabsRv.scrollToPosition(0)
-        container.removeAllViews()
-        auxBarScrollableItemViews.clear()
-        auxBarScrollableItemRowHeights.clear()
-
         val visibleCustomKeys = customKeys.take(keyRows.size)
         val keyAdapter = auxBarKeyAdapter
-        if (visibleCustomKeys.isNotEmpty() && keyAdapter != null) {
-            for (key in visibleCustomKeys) {
-                val item = keyAdapter.createItemView(container, key)
-                container.addView(item)
-                auxBarScrollableItemViews.add(item)
-                auxBarScrollableItemRowHeights.add(key.rowHeightPercent?.takeIf { it in 1f..100f })
+        val sameKeys = sameKeyDefList(auxBarScrollableItemDefs, visibleCustomKeys)
+        if (!sameKeys || auxBarScrollableItemViews.size != visibleCustomKeys.size) {
+            container.removeAllViews()
+            auxBarScrollableItemViews.clear()
+            auxBarScrollableItemRowHeights.clear()
+            if (visibleCustomKeys.isNotEmpty() && keyAdapter != null) {
+                for (key in visibleCustomKeys) {
+                    val item = keyAdapter.createItemView(container, key)
+                    container.addView(item)
+                    auxBarScrollableItemViews.add(item)
+                    auxBarScrollableItemRowHeights.add(key.rowHeightPercent?.takeIf { it in 1f..100f })
+                }
             }
+            auxBarScrollableItemDefs = visibleCustomKeys
         }
         auxBarPinnedAdapter?.updateActions(emptyList())
         relayoutVerticalAuxBarItems()
@@ -1631,16 +1896,20 @@ abstract class BaseKeyboard(
     fun setTextScale(scale: Float) {
         val scaleChanged = currentTextScale != scale
         currentTextScale = scale
+        fun applyScale(keyView: KeyView) {
+            keyView.setTextScale(scale)
+            if (!scaleChanged) {
+                keyView.requestLayout()
+                keyView.invalidate()
+            }
+        }
         keyRows.forEach { row ->
             row.children.forEach { child ->
-                (child as? KeyView)?.let { keyView ->
-                    keyView.setTextScale(scale)
-                    if (!scaleChanged) {
-                        keyView.requestLayout()
-                        keyView.invalidate()
-                    }
-                }
+                (child as? KeyView)?.let(::applyScale)
             }
+        }
+        auxBarScrollableItemViews.forEach { item ->
+            (item.tag as? KeyView)?.let(::applyScale)
         }
     }
 
@@ -1649,8 +1918,9 @@ abstract class BaseKeyboard(
     }
 
     fun refreshStyle() {
+        // reloadLayout() reapplies the current scale after selecting/building its row set.
+        // Reapplying it here walks the same KeyViews a second time on every style refresh.
         reloadLayout()
-        reapplyTextScale()
         onStyleRefreshFinished()
         requestLayout()
         updateBounds()
@@ -1753,12 +2023,11 @@ abstract class BaseKeyboard(
         theme = newTheme
         cachedWaterRippleColor = null
 
-        if (::keyRows.isInitialized) {
-            keyRows.forEach { row ->
-                row.children.forEach { child ->
-                    (child as? KeyView)?.updateTheme(newTheme)
-                }
-            }
+        forEachKeyViewIncludingCachedRows { it.updateTheme(newTheme) }
+        auxBarScrollableAdapter?.updateTheme(newTheme)
+        auxBarPinnedAdapter?.updateTheme(newTheme)
+        auxBarScrollableItemViews.forEach { item ->
+            (item.tag as? KeyView)?.updateTheme(newTheme)
         }
 
         onThemeUpdate(newTheme)
@@ -1774,7 +2043,9 @@ abstract class BaseKeyboard(
     private fun createKeyView(
         def: KeyDef,
         registerComposeAware: Boolean = true,
-        appearanceOverride: KeyDef.Appearance? = null
+        appearanceOverride: KeyDef.Appearance? = null,
+        registerSpaceKey: Boolean = true,
+        registerStatistics: Boolean = true
     ): KeyView {
         val (activeDef, resolvedAppearance) = resolveComposeActiveDef(def)
         val activeAppearance = appearanceOverride ?: resolvedAppearance
@@ -1785,19 +2056,11 @@ abstract class BaseKeyboard(
             is KeyDef.Appearance.ImageText -> ImageTextKeyView(context, theme, activeAppearance, horizontalGapScale, activeDef.effectiveIconSlot)
             is KeyDef.Appearance.Text -> TextKeyView(context, theme, activeAppearance, horizontalGapScale)
             is KeyDef.Appearance.Image -> ImageKeyView(
-                context,
-                theme,
-                activeAppearance,
-                horizontalGapScale,
-                activeDef.effectiveIconSlot,
-                // 语言键在 ASCII 态换另一枚图标（与工具栏语言切换按钮同款逻辑），
-                // 其余图标键没有 ASCII 变体。
-                if (def is LanguageKey) LanguageKey.ICON_SLOT_ASCII else null,
-                if (def is LanguageKey) LanguageKey.ICON_ASCII else null
+                context, theme, activeAppearance, horizontalGapScale, activeDef.effectiveIconSlot
             )
         }.apply {
             statisticsKeyLabel = KeyboardStatisticsLayout.label(def)
-            if (statisticsKeyLabel != null) {
+            if (registerStatistics && statisticsKeyLabel != null) {
                 statisticsKeys[this] = Unit
                 onStatisticsPress = ::recordStatisticsPress
             }
@@ -1817,7 +2080,7 @@ abstract class BaseKeyboard(
                 // 标签也必须跟着换，否则合成时仍显示普通态的标签。
                 (this as? TextKeyView)?.spaceLabelOverride =
                     (activeDef as? SpaceKey)?.label?.takeIf { it.isNotBlank() }
-                registerSpaceKeyEntry(this, swipeAction)
+                if (registerSpaceKey) registerSpaceKeyEntry(this, swipeAction)
                 swipeEnabled = spaceSwipeEnabledFor(swipeAction)
                 swipeRepeatEnabled = true
                 finalizeSwipeOnRelease = true
@@ -3015,6 +3278,7 @@ abstract class BaseKeyboard(
         action: KeyAction,
         source: KeyActionListener.Source = KeyActionListener.Source.Keyboard
     ) {
+        lastKeyActionUptimeMs = SystemClock.uptimeMillis()
         // Phase 0 perf tracing: marks the UI-thread moment a key action (typically
         // fired on ACTION_UP) enters the fcitx pipeline, for UP->candidates-visible
         // latency measurement in Perfetto.
@@ -3024,6 +3288,13 @@ abstract class BaseKeyboard(
                 else -> keyActionListener?.onKeyAction(action, source)
             }
         }
+    }
+
+    internal fun isIdleForPrewarm(): Boolean {
+        if (touchTargets.isNotEmpty()) return false
+        if (SystemClock.uptimeMillis() - lastKeyActionUptimeMs < PREWARM_IDLE_GRACE_MS) return false
+        if (!::keyRows.isInitialized) return false
+        return keyRows.none { row -> row.children.any { it.isPressed } }
     }
 
     private fun selectPhysicalSwipeMacro(
@@ -3806,7 +4077,7 @@ abstract class BaseKeyboard(
 }
 
 class AuxBarAdapter(
-    private val theme: Theme,
+    private var theme: Theme,
     private val vMargin: Int,
     private val hMargin: Int,
     private val position: AuxBarPosition,
@@ -3820,6 +4091,12 @@ class AuxBarAdapter(
     private val keyBorder: Boolean by lazy { ThemeManager.prefs.keyBorder.getValue() }
     private val keyBorderStroke: Boolean by lazy { ThemeManager.prefs.keyBorderStroke.getValue() }
     private var radius: Float = 0f
+
+    fun updateTheme(newTheme: Theme) {
+        if (theme == newTheme) return
+        theme = newTheme
+        notifyDataSetChanged()
+    }
 
     /** Returns true when the action list changed and the caller should reset scroll state. */
     fun updateActions(newActions: List<AuxBarAction>): Boolean {
