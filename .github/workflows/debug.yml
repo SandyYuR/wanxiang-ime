@@ -18,13 +18,20 @@ jobs:
         with:
           fetch-depth: 0
           submodules: recursive
-      - uses: actions/checkout@v7
+      - name: Check out latest EVO main
+        uses: actions/checkout@v7
         with:
           repository: amzxyz/librime-evo
-          ref: dev
+          ref: refs/heads/main
           path: .ci/evo
           submodules: recursive
           persist-credentials: false
+      - name: Record EVO source commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=$(git -C .ci/evo rev-parse HEAD)
+          printf 'EVO main: [%s](https://github.com/amzxyz/librime-evo/commit/%s)\n' "${commit:0:8}" "$commit" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v7
         with:
           repository: amzxyz/librime-evo-lua
@@ -66,6 +73,7 @@ jobs:
           cache-disabled: true
       - run: ./gradlew --no-daemon -p build-logic :convention:test --tests RimeSdkArchiveTest
       - run: python3 -m unittest discover -s tools -p test_validate_release_version.py
+      - run: python3 -m unittest discover -s tools -p test_generate_release_notes.py
       - run: python3 tools/test_bundle_wanxiang_scheme.py
       - run: python3 tools/bundle-wanxiang-scheme.py --source .ci/wanxiang-scheme --expected-commit '${{ steps.scheme.outputs.commit }}'
       - run: python3 tools/prepare-ci-ndk.py

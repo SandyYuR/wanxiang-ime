@@ -35,6 +35,7 @@ jobs:
           git fetch origin refs/heads/wanxiang:refs/remotes/origin/wanxiang
           git merge-base --is-ancestor "$GITHUB_SHA" origin/wanxiang
           python3 -m unittest discover -s tools -p test_validate_release_version.py
+          python3 -m unittest discover -s tools -p test_generate_release_notes.py
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             python3 tools/validate-release-version.py --tag "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           else
@@ -264,12 +265,26 @@ jobs:
           python3 tools/bundle-wanxiang-scheme.py --verify-release final-release --expected-commit '${{ needs.prepare.outputs.scheme_commit }}'
           cd final-release
           sha256sum wanxiang-*.apk > SHA256SUMS.txt
+      - name: Generate release notes from published tags
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "$GITHUB_SHA^{commit}")" = "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' \
+            > "$RUNNER_TEMP/published-release-tags.txt"
+          python3 tools/generate-release-notes.py --repository "$GITHUB_REPOSITORY" \
+            --tag "$GITHUB_REF_NAME" --published-tags "$RUNNER_TEMP/published-release-tags.txt" \
+            > "$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           name: 万象拼音 ${{ github.ref_name }}
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/release-notes.md
           prerelease: false
           fail_on_unmatched_files: true
           files: |
