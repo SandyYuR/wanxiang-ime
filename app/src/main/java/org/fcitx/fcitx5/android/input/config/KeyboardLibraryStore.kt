@@ -89,7 +89,7 @@ internal object KeyboardLibraryStore {
             BuiltinKeyboardLayout.catalog?.layouts?.forEach { (id, preset) ->
                 val existing = layouts[id]
                 layouts[id] = if (existing == null) preset else {
-                    val refreshed = BuiltinLayoutCatalog.refreshPresetBottomRow(existing, preset)
+                    val refreshed = BuiltinLayoutCatalog.refreshPresetRows(existing, preset)
                     if (saved.version == 1) refreshed.copy(
                         alias = refreshed.alias.ifBlank { preset.alias },
                         author = refreshed.author.ifBlank { preset.author },

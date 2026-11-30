@@ -86,21 +86,36 @@ internal object BuiltinLayoutCatalog {
         "builtin-zh-18" to oldFourteenAndEighteenRows,
     )
 
-    fun refreshPresetBottomRow(
+    private val oldEighteenKeyEditRows = setOf(
+        "1316e78192380587cb14ce7afcbf0fa1da99c35e1d5e7211364d76e91c1ea4d8",
+    )
+
+    fun refreshPresetRows(
         saved: KeyboardLayoutDefinition,
         preset: KeyboardLayoutDefinition,
     ): KeyboardLayoutDefinition {
         fun rows(content: JsonElement): JsonArray? =
             (content as? JsonArray) ?: (content as? JsonObject)?.get("default") as? JsonArray
-        val previous = oldBottomRows[saved.id] ?: return saved
+        val previousBottom = oldBottomRows[saved.id] ?: return saved
         val content = saved.content
         val savedRows = rows(content) ?: return saved
-        val bottom = savedRows.lastOrNull() as? JsonArray ?: return saved
-        val fingerprint = MessageDigest.getInstance("SHA-256").digest(bottom.toString().toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        if (fingerprint !in previous) return saved
-        val presetBottom = rows(preset.content)?.lastOrNull() as? JsonArray ?: return saved
-        val updated = JsonArray(savedRows.dropLast(1) + listOf(presetBottom))
+        val presetRows = rows(preset.content) ?: return saved
+        val updatedRows = savedRows.toMutableList()
+        fun refreshRow(offsetFromEnd: Int, fingerprints: Set<String>) {
+            val index = savedRows.lastIndex - offsetFromEnd
+            val row = savedRows.getOrNull(index) as? JsonArray ?: return
+            val fingerprint = MessageDigest.getInstance("SHA-256")
+                .digest(row.toString().toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            if (fingerprint in fingerprints) {
+                val replacement = presetRows.getOrNull(presetRows.lastIndex - offsetFromEnd) as? JsonArray ?: return
+                updatedRows[index] = replacement
+            }
+        }
+        refreshRow(offsetFromEnd = 0, previousBottom)
+        if (saved.id == "builtin-zh-18") refreshRow(offsetFromEnd = 1, oldEighteenKeyEditRows)
+        if (updatedRows == savedRows) return saved
+        val updated = JsonArray(updatedRows)
         return saved.copy(content = if (content is JsonObject) JsonObject(content + ("default" to updated)) else updated)
     }
 

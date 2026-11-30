@@ -1528,7 +1528,7 @@
             "type": "MacroKey",
             "displayText": "Z",
             "label": "Z",
-            "swipeDownLabel": "全选",
+            "swipeDownLabel": "全",
             "weight": 0.14,
             "tap": {
               "macro": [
@@ -1555,7 +1555,7 @@
             "type": "MacroKey",
             "displayText": "X C",
             "label": "X",
-            "swipeDownLabel": "复制",
+            "swipeDownLabel": "复",
             "weight": 0.14,
             "tap": {
               "macro": [
@@ -1582,7 +1582,7 @@
             "type": "MacroKey",
             "displayText": "V",
             "label": "V",
-            "swipeDownLabel": "粘贴",
+            "swipeDownLabel": "贴",
             "weight": 0.14,
             "tap": {
               "macro": [
@@ -1609,7 +1609,7 @@
             "type": "MacroKey",
             "displayText": "B N",
             "label": "B",
-            "swipeDownLabel": "剪切",
+            "swipeDownLabel": "切",
             "weight": 0.14,
             "tap": {
               "macro": [
