@@ -14,20 +14,19 @@
         android:layout_height="wrap_content"
         android:background="?attr/colorSurface"
         android:elevation="0dp"
-        app:liftOnScroll="false">
+        app:liftOnScroll="true"
+        app:liftOnScrollColor="?attr/colorSurfaceContainerLow">
 
         <com.google.android.material.appbar.CollapsingToolbarLayout
             android:id="@+id/collapsing_toolbar"
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            android:background="?attr/colorSurface"
             app:collapsedTitleTextAppearance="?attr/textAppearanceTitleLarge"
             app:collapsedTitleTextColor="?attr/colorOnSurface"
-            app:contentScrim="?attr/colorSurface"
             app:expandedTitleGravity="bottom|start"
             app:expandedTitleMarginBottom="8dp"
-            app:expandedTitleMarginStart="24dp"
-            app:expandedTitleTextAppearance="?attr/textAppearanceHeadlineSmall"
+            app:expandedTitleMarginStart="28dp"
+            app:expandedTitleTextAppearance="?attr/textAppearanceHeadlineMedium"
             app:expandedTitleTextColor="?attr/colorOnSurface"
             app:titleEnabled="false"
             app:toolbarId="@id/toolbar">
@@ -36,7 +35,7 @@
                 android:id="@+id/toolbar"
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
-                android:background="?attr/colorSurface"
+                android:background="@android:color/transparent"
                 android:elevation="0dp"
                 app:layout_collapseMode="pin"
                 app:navigationContentDescription="@string/abc_action_bar_up_description"

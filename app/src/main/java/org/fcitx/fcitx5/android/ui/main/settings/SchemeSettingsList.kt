@@ -3,8 +3,7 @@ package org.fcitx.fcitx5.android.ui.main.settings
 
 import android.content.Context
 import android.content.res.ColorStateList
-import androidx.core.graphics.ColorUtils
-import android.util.TypedValue
+import android.graphics.Color
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -15,6 +14,8 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import org.fcitx.fcitx5.android.ui.common.ChoiceWidth
+import org.fcitx.fcitx5.android.ui.common.settingsRowRipple
+import org.fcitx.fcitx5.android.ui.common.settingsSectionShape
 import org.fcitx.fcitx5.android.ui.common.showSettingsChoices
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -127,11 +128,12 @@ internal class SchemeSettingsList(
     }
     private fun dp(n: Int) = (n * context.resources.displayMetrics.density + 0.5f).toInt()
     private fun color(attr: Int) = context.settingsColor(attr)
-    private val foreground = color(com.google.android.material.R.attr.colorOnSurface)
+    private val onSurfaceColor = color(com.google.android.material.R.attr.colorOnSurface)
     private val secondary = color(com.google.android.material.R.attr.colorOnSurfaceVariant)
     private val primary = color(androidx.appcompat.R.attr.colorPrimary)
-    private val outline = ColorUtils.setAlphaComponent(foreground, 20)
     private val surface = color(com.google.android.material.R.attr.colorSurface)
+    private val section = color(com.google.android.material.R.attr.colorSurfaceContainerLow)
+    private val currentSection = color(com.google.android.material.R.attr.colorSurfaceContainerHigh)
     private val content = column().apply { setPaddingRelative(dp(16), dp(8), dp(16), dp(16)) }
     val root = NestedScrollView(context).apply {
         isFillViewport = true
@@ -149,7 +151,7 @@ internal class SchemeSettingsList(
         for (item in items) {
             val row = SchemeRow(item).also { schemeRows.add(it) }
             content.addView(row.card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-                bottomMargin = dp(6)
+                bottomMargin = dp(8)
             })
         }
     }
@@ -159,19 +161,13 @@ internal class SchemeSettingsList(
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
-    private fun label(value: String, size: Float, tint: Int = foreground) = TextView(context).apply {
+    private fun label(value: String, size: Float, tint: Int = onSurfaceColor) = TextView(context).apply {
         text = value
         textSize = size
         setTextColor(tint)
     }
-    private fun divider() = View(context).apply {
-        setBackgroundColor(outline)
-        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(1))
-    }
     private fun View.clickSurface(action: () -> Unit) {
-        val style = TypedValue()
-        if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, style, true))
-            setBackgroundResource(style.resourceId)
+        background = settingsRowRipple(onSurfaceColor, null, settingsSectionShape(Color.WHITE, dp(8).toFloat()))
         isFocusable = true
         setOnClickListener { action() }
     }
@@ -217,8 +213,10 @@ internal class SchemeSettingsList(
             isChecked = initial.selected
             contentDescription = initial.label
         }
-        private val stack = column()
-        val card = stack
+        val card = column().apply {
+            background = settingsSectionShape(if (initial.current) currentSection else section, dp(20).toFloat())
+            setPaddingRelative(dp(4), 0, dp(8), 0)
+        }
 
         init {
             val names = column().apply {
@@ -244,9 +242,8 @@ internal class SchemeSettingsList(
             }
             header.addView(check, LinearLayout.LayoutParams(dp(48), dp(48)))
             header.addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            stack.addView(header)
-            stack.addView(body)
-            stack.addView(divider())
+            card.addView(header)
+            card.addView(body)
             buildSettings(initial.runtimeSettings)
             check.setOnClickListener {
                 val item = models.getValue(id)
@@ -366,7 +363,7 @@ internal class SchemeSettingsList(
         private fun showChoices() {
             showSettingsChoices(context, setting.values.map { it.label },
                 setting.values.indexOfFirst { it.selected },
-                width = ChoiceWidth.fixed(320), title = setting.label) { index ->
+                width = ChoiceWidth.fixed(320), title = setting.label, revealSelected = true) { index ->
                 setting.values.getOrNull(index)?.let { submit(listOf(it.value)) }
             }
         }

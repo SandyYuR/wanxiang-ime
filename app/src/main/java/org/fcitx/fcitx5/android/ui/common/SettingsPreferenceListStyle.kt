@@ -9,32 +9,36 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewTreeObserver
-import android.widget.TextView
-import androidx.preference.ListPreference
 import android.widget.LinearLayout
-import android.view.Gravity
-import androidx.preference.PreferenceCategory
+import android.widget.TextView
+import androidx.core.graphics.ColorUtils
+import androidx.preference.ListPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceGroup
+import androidx.preference.PreferenceViewHolder
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
-import androidx.preference.PreferenceViewHolder
-import androidx.core.graphics.ColorUtils
 import com.google.android.material.R as MaterialR
-import com.google.android.material.color.MaterialColors
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchPreference
+import org.fcitx.fcitx5.android.utils.settingsColor
 import java.util.WeakHashMap
 
-/** Flat settings rows with a quiet search field and restrained section spacing. */
-class PlainPreferenceListStyle(
+/** Applies continuous section shapes to ordinary rows while keeping custom layouts independent. */
+internal class SettingsPreferenceListStyle(
     private val recyclerView: RecyclerView,
     private val screen: () -> PreferenceGroup
 ) : RecyclerView.ItemDecoration(), RecyclerView.OnChildAttachStateChangeListener {
 
     private val context = recyclerView.context
+    private val pageColor = context.settingsColor(MaterialR.attr.colorSurface)
+    private val sectionColor = context.settingsColor(MaterialR.attr.colorSurfaceContainerLow)
+    private val searchColor = context.settingsColor(MaterialR.attr.colorSurfaceContainerHigh)
+    private val foreground = context.settingsColor(MaterialR.attr.colorOnSurface)
     private var observedAdapter: RecyclerView.Adapter<*>? = null
     private var positionsDirty = true
     private val preferencesByPosition = mutableMapOf<Int, Preference>()
@@ -103,7 +107,7 @@ class PlainPreferenceListStyle(
     }
 
     fun attach() {
-        recyclerView.setBackgroundColor(color(MaterialR.attr.colorSurface, Color.WHITE))
+        recyclerView.setBackgroundColor(pageColor)
         recyclerView.addItemDecoration(this)
         recyclerView.addOnChildAttachStateChangeListener(this)
         recyclerView.addOnAttachStateChangeListener(attachment)
@@ -135,16 +139,22 @@ class PlainPreferenceListStyle(
         val position = parent.getChildAdapterPosition(view)
         if (position == RecyclerView.NO_POSITION || position >= adapter.itemCount) return
 
-        outRect.left = dp(12f)
-        outRect.right = dp(12f)
-        if (preferenceAt(position) is PreferenceCategory) {
-            outRect.top = dp(if (position == 0) 8f else 18f)
-            outRect.bottom = dp(4f)
-        } else {
-            val search = preferenceAt(position) is SettingsSearchPreference
-            outRect.top = dp(if (position == 0 || search) 6f else 0f)
-            outRect.bottom = dp(if (position == adapter.itemCount - 1) 16f else if (search) 6f else 0f)
-        }
+        val preference = preferenceAt(position)
+        val previous = preferenceAt(position - 1)
+        outRect.left = dp(16f)
+        outRect.right = dp(16f)
+        outRect.top = dp(when {
+            position == 0 -> 8f
+            preference is PreferenceCategory -> 20f
+            previous is PreferenceCategory -> 0f
+            preference?.isSectionNeighbor(previous) == true -> 2f
+            else -> 8f
+        })
+        outRect.bottom = dp(when {
+            position == adapter.itemCount - 1 -> 16f
+            preference is PreferenceCategory -> 8f
+            else -> 0f
+        })
     }
 
     override fun onChildViewAttachedToWindow(view: View) {
@@ -194,32 +204,26 @@ class PlainPreferenceListStyle(
             view.background = null
             rowBackgrounds[view] = null
             view.clipToOutline = false
-            styleCategoryTitle(view)
             return
         }
 
-        val isSearch = preference is SettingsSearchPreference
-        // A regular row must never paint a second surface over the list. Use only a
-        // bounded ripple mask for feedback; the search field alone owns a tinted fill.
-        view.background = if (isSearch) {
-            GradientDrawable().apply {
-                cornerRadius = dp(10f).toFloat()
-                setColor(color(MaterialR.attr.colorSurfaceContainer, Color.LTGRAY))
+        when {
+            preference is SettingsSearchPreference -> {
+                view.background = settingsSectionShape(searchColor, dp(12f).toFloat())
             }
-        } else if (preference.isSelectable) {
-            plainSettingsRowBackground(
-                color(MaterialR.attr.colorOnSurface, Color.BLACK), dp(8f).toFloat()
-            )
-        } else null
-        // Right-align short enum values; descriptive summaries retain their own line.
-        styleValue(view, preference is ListPreference)
+            preference.isSectionRow -> {
+                val top = dp(if (preference.isSectionNeighbor(preferenceAt(position - 1))) 4f else 20f).toFloat()
+                val bottom = dp(if (preference.isSectionNeighbor(preferenceAt(position + 1))) 4f else 20f).toFloat()
+                val shape = settingsSectionShape(sectionColor, top, bottom)
+                view.background = if (preference.isSelectable) {
+                    settingsRowRipple(foreground, shape, settingsSectionShape(Color.WHITE, top, bottom))
+                } else {
+                    shape
+                }
+                styleValue(view, preference is ListPreference)
+            }
+        }
         rowBackgrounds[view] = view.background
-        view.clipToOutline = false
-    }
-
-    private fun styleCategoryTitle(view: View) {
-        val title = view.findViewById<TextView>(android.R.id.title) ?: return
-        title.setTextColor(color(MaterialR.attr.colorOnSurfaceVariant, Color.DKGRAY))
     }
 
     private fun styleValue(view: View, isEnum: Boolean) {
@@ -228,7 +232,7 @@ class PlainPreferenceListStyle(
         val summary = column.findViewById<TextView>(android.R.id.summary) ?: return
         val config = context.resources.configuration
         val available = (recyclerView.width.takeIf { it > 0 }
-            ?: context.resources.displayMetrics.widthPixels) - dp(104f)
+            ?: context.resources.displayMetrics.widthPixels) - dp(108f)
         val textWidth = title.paint.measureText(title.text.toString()) +
             summary.paint.measureText(summary.text.toString()) + dp(12f)
         val inline = isEnum && config.fontScale <= 1.2f && config.screenWidthDp >= 360 &&
@@ -249,21 +253,20 @@ class PlainPreferenceListStyle(
         summary.gravity = if (inline) Gravity.END else Gravity.START
     }
 
-    private fun color(attribute: Int, fallback: Int): Int =
-        MaterialColors.getColor(context, attribute, fallback)
+    private val Preference.isSectionRow get() = layoutResource == R.layout.preference_settings_row
+
+    private fun Preference.isSectionNeighbor(other: Preference?): Boolean =
+        isSectionRow && other?.isSectionRow == true && parent === other.parent
 
     private fun dp(value: Float): Int =
         (value * context.resources.displayMetrics.density + 0.5f).toInt()
 }
 
-/** No content drawable: at rest every ordinary row exposes the exact same parent surface. */
-internal fun plainSettingsRowBackground(onSurface: Int, radius: Float): RippleDrawable {
-    val mask = GradientDrawable().apply {
-        cornerRadius = radius
-        setColor(Color.WHITE)
-    }
-    return RippleDrawable(
-        ColorStateList.valueOf(ColorUtils.setAlphaComponent(onSurface, 14)),
-        null, mask
-    )
+internal fun settingsSectionShape(color: Int, top: Float, bottom: Float = top) = GradientDrawable().apply {
+    cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
+    setColor(color)
 }
+
+internal fun settingsRowRipple(onSurface: Int, surface: Drawable?, mask: Drawable) = RippleDrawable(
+    ColorStateList.valueOf(ColorUtils.setAlphaComponent(onSurface, 24)), surface, mask
+)

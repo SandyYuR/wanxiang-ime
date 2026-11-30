@@ -57,7 +57,7 @@ internal fun Fragment.withSettingsPage(content: View): View {
         page.collapsingToolbar.title = title
         page.collapsingToolbar.updateLayoutParams<AppBarLayout.LayoutParams> {
             height = (resources.displayMetrics.density *
-                (56f + 24f * resources.configuration.fontScale.coerceAtLeast(1f))).toInt()
+                (56f + 32f * resources.configuration.fontScale.coerceAtLeast(1f))).toInt()
             scrollFlags = AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or
                 AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED
         }

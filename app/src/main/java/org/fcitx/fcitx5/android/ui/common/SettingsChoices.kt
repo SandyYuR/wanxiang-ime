@@ -18,6 +18,7 @@ import android.widget.ListAdapter
 import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.doOnLayout
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.utils.settingsColor
@@ -137,6 +138,7 @@ internal fun availableChoiceWidth(view: View): Int {
 internal class SettingsChoiceDialogBuilder(
     context: Context,
     private val width: ChoiceWidth = ChoiceWidth.Dialog,
+    private val revealSelected: Boolean = false,
 ) : MaterialAlertDialogBuilder(context) {
     override fun create(): AlertDialog = super.create().also { dialog ->
         // Resolve the final window bounds before it becomes visible so the animation
@@ -168,7 +170,20 @@ internal class SettingsChoiceDialogBuilder(
         window.setLayout((maxOf(contentWidth, titleWidth, buttonsWidth).coerceAtMost(maxContent) + insets)
             .coerceAtMost(available), ViewGroup.LayoutParams.WRAP_CONTENT)
         list.setSelectionFromTop(0, 0)
-        dialog.setOnShowListener { list.setSelectionFromTop(0, 0) }
+        dialog.setOnShowListener {
+            val selected = list.checkedItemPosition
+            if (revealSelected && selected in 0 until adapter.count) {
+                list.doOnLayout {
+                    val option = list.getChildAt(selected - list.firstVisiblePosition)
+                    if (option == null || option.top < list.paddingTop ||
+                        option.bottom > list.height - list.paddingBottom) {
+                        list.setSelectionFromTop(selected, list.height / 3)
+                    }
+                }
+            } else {
+                list.setSelectionFromTop(0, 0)
+            }
+        }
     }
 }
 
@@ -201,10 +216,11 @@ internal fun showSettingsChoices(
     context: Context, labels: List<String>, selected: Int,
     width: ChoiceWidth = ChoiceWidth.Dialog,
     title: CharSequence? = null,
+    revealSelected: Boolean = false,
     onSelected: (Int) -> Unit,
 ): AlertDialog? {
     if (labels.isEmpty()) return null
-    return SettingsChoiceDialogBuilder(context, width).apply {
+    return SettingsChoiceDialogBuilder(context, width, revealSelected).apply {
         if (title != null) setTitle(title)
         setSettingsChoices(labels.toTypedArray(), selected) { dialog, position ->
             dialog.dismiss()

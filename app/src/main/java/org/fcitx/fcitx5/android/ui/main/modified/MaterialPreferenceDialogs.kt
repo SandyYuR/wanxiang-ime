@@ -21,7 +21,7 @@ internal fun PreferenceDialogFragmentCompat.materialDialog(
     choiceDialog: Boolean = false,
 ): AlertDialog {
     val pref = preference
-    val builder = (if (choiceDialog) SettingsChoiceDialogBuilder(requireContext())
+    val builder = (if (choiceDialog) SettingsChoiceDialogBuilder(requireContext(), revealSelected = true)
         else MaterialAlertDialogBuilder(requireContext()))
         .setTitle(pref.dialogTitle)
         .setIcon(pref.dialogIcon)

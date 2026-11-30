@@ -31,7 +31,7 @@ object SettingsUiMotionPreferences {
     data class Selection(
         val enter: Style = Style.FADE,
         val returning: Style = Style.FOLLOW,
-        val durationMillis: Long = DURATION_STANDARD,
+        val durationMillis: Long = DURATION_FAST,
         val predictiveBack: Boolean = false
     ) {
         val returnStyle: Style get() = if (returning == Style.FOLLOW) enter else returning
@@ -49,7 +49,8 @@ object SettingsUiMotionPreferences {
             durationMillis = when (prefs.getString(KEY_DURATION, null)?.toLongOrNull()) {
                 350L, DURATION_FAST -> DURATION_FAST
                 450L, 650L, DURATION_SLOW -> DURATION_SLOW
-                else -> DURATION_STANDARD
+                300L, DURATION_STANDARD -> DURATION_STANDARD
+                else -> DURATION_FAST
             },
             predictiveBack = prefs.getBoolean(KEY_PREDICTIVE, false)
         )

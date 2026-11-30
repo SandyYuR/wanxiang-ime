@@ -94,6 +94,32 @@ class SettingsChoicesTest {
         }
     }
 
+    @Test fun settingsChoiceRevealsAnOffscreenCheckedItem() {
+        val controller = Robolectric.buildActivity(Host::class.java).setup().visible()
+        val labels = List(30) { "选项 $it" }
+        try {
+            val dialog = requireNotNull(showSettingsChoices(controller.get(), labels,
+                selected = labels.lastIndex, revealSelected = true) {})
+            try {
+                val list = requireNotNull(dialog.listView)
+                val width = View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY)
+                val height = View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY)
+                shadowOf(Looper.getMainLooper()).idle()
+                repeat(2) {
+                    list.measure(width, height)
+                    list.layout(0, 0, 300, 240)
+                    shadowOf(Looper.getMainLooper()).idle()
+                }
+                assertEquals(labels.lastIndex, list.checkedItemPosition)
+                assertTrue(labels.lastIndex in list.firstVisiblePosition..list.lastVisiblePosition)
+            } finally {
+                dialog.dismiss()
+            }
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun centeredDialogSharesRowsAndStartsAtFirstEvenWhenLastIsChecked() {
         val controller = Robolectric.buildActivity(Host::class.java).setup().visible()
         val host = controller.get()
