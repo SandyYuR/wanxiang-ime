@@ -88,10 +88,13 @@ internal object KeyboardLibraryStore {
             val layouts = saved.library.layouts.associateBy { it.id }.toMutableMap()
             BuiltinKeyboardLayout.catalog?.layouts?.forEach { (id, preset) ->
                 val existing = layouts[id]
-                if (existing == null) layouts[id] = preset
-                else if (saved.version == 1) layouts[id] = existing.copy(
-                    alias = existing.alias.ifBlank { preset.alias },
-                    author = existing.author.ifBlank { preset.author })
+                layouts[id] = if (existing == null) preset else {
+                    val refreshed = BuiltinLayoutCatalog.refreshPresetBottomRow(existing, preset)
+                    if (saved.version == 1) refreshed.copy(
+                        alias = refreshed.alias.ifBlank { preset.alias },
+                        author = refreshed.author.ifBlank { preset.author },
+                    ) else refreshed
+                }
             }
             checked(KeyboardLayoutLibrary(layouts.values.toList()))
         } else requireNotNull(BuiltinKeyboardLayout.catalog)

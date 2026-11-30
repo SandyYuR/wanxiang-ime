@@ -333,7 +333,7 @@
     <string name="text_keyboard_layout_alt_label">대체 레이블</string>
     <string name="text_keyboard_layout_swipe_label">스와이프 레이블</string>
     <string name="text_keyboard_layout_switch_target">대상</string>
-    <string name="text_keyboard_layout_switch_target_default">기본 (?123 / 마지막 기호 레이아웃)</string>
+    <string name="text_keyboard_layout_switch_target_default">기본 (123 / 마지막 기호 레이아웃)</string>
     <string name="text_keyboard_layout_switch_target_text">텍스트 키보드</string>
     <string name="text_keyboard_layout_switch_target_number">숫자 키보드</string>
     <string name="text_keyboard_layout_switch_target_symbol">기호 선택기</string>

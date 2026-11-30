@@ -5,6 +5,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
 
 class KeyboardLayoutCatalogTest {
     private val rows = JsonArray(listOf(JsonArray(listOf(JsonObject(mapOf("type" to JsonPrimitive("SpaceKey")))))))
@@ -32,6 +33,55 @@ class KeyboardLayoutCatalogTest {
         assertEquals("builtin-number", catalog.resolve(KeyboardRole.NUMBER, "wanxiang", bindings)?.id)
         assertEquals("builtin-en-26", catalog.resolve(KeyboardRole.CHINESE, "english-schema",
             mapOf("english-schema" to "builtin-en-26"))?.id)
+    }
+
+    @Test fun compactPresetBottomRowsUseThe26KeyPunctuationAndSpaceActions() {
+        val asset = File("src/main/assets/bundled/default_keyboard_layout.json").readText()
+        val builtins = requireNotNull(BuiltinLayoutCatalog.create(Json.parseToJsonElement(asset).jsonObject))
+        fun bottom(id: String): List<JsonObject> {
+            val content = builtins.layouts.getValue(id).content
+            val rows = if (content is JsonObject) content.getValue("default").jsonArray else content.jsonArray
+            return rows.last().jsonArray.map { it.jsonObject }
+        }
+        val full = bottom(BuiltinLayoutCatalog.CHINESE_ID)
+        fun behavior(key: JsonObject) = key.filterKeys {
+            it != "weight" && it != "rowHeightPercent" && !it.endsWith("Color") && !it.endsWith("ColorMonet")
+        }
+        for (id in listOf("builtin-zh-9", "builtin-zh-14", "builtin-zh-17", "builtin-zh-18")) {
+            val row = bottom(id)
+            assertFalse(row.any { "composeOverride" in it })
+            assertEquals("符号", row[0].getValue("label").jsonPrimitive.content)
+            assertEquals("123", row[1].getValue("label").jsonPrimitive.content)
+            assertEquals("Number", row[1].getValue("subLabel").jsonPrimitive.content)
+            assertEquals(full.subList(2, 5).map(::behavior), row.subList(2, 5).map(::behavior))
+            val punctuationWeight = if (id == "builtin-zh-9") 0.15 else 0.12
+            for (position in listOf(2, 4)) {
+                assertEquals(punctuationWeight, row[position].getValue("weight").jsonPrimitive.double, 0.0)
+            }
+            val comma = row[2]
+            assertEquals("theme:altKeyBackgroundColor", comma["backgroundColorMonet"]?.jsonPrimitive?.content)
+            assertEquals("theme:altKeyTextColor", comma["textColorMonet"]?.jsonPrimitive?.content)
+            assertFalse("backgroundColorMonet" in row[4])
+            assertEquals(full[5], row[row.lastIndex - 1])
+        }
+    }
+
+    @Test fun old26KeyBottomRowUpgradesOnlyWhenStillUnedited() {
+        val asset = File("src/main/assets/bundled/default_keyboard_layout.json").readText()
+        val builtins = requireNotNull(BuiltinLayoutCatalog.create(Json.parseToJsonElement(asset).jsonObject))
+        for (id in listOf(BuiltinLayoutCatalog.CHINESE_ID, BuiltinLayoutCatalog.ENGLISH_ID)) {
+            val preset = builtins.layouts.getValue(id)
+            val rows = preset.content.jsonArray
+            val bottom = rows.last().jsonArray.toMutableList()
+            bottom[1] = JsonObject(bottom[1].jsonObject + ("label" to JsonPrimitive("?123")))
+            val old = preset.copy(alias = "我的键盘", content = JsonArray(rows.dropLast(1) + listOf(JsonArray(bottom))))
+            val updated = BuiltinLayoutCatalog.refreshPresetBottomRow(old, preset)
+            assertEquals(old.copy(content = preset.content), updated)
+
+            bottom[2] = JsonObject(bottom[2].jsonObject + ("label" to JsonPrimitive("，")))
+            val edited = old.copy(content = JsonArray(rows.dropLast(1) + listOf(JsonArray(bottom))))
+            assertSame(edited, BuiltinLayoutCatalog.refreshPresetBottomRow(edited, preset))
+        }
     }
 
     @Test fun metadataRoundTripsWithoutAffectingResourceIdentity() {

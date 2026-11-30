@@ -359,7 +359,7 @@
     <string name="text_keyboard_layout_alt_label">Etiqueta alternativa</string>
     <string name="text_keyboard_layout_swipe_label">Etiqueta de deslizamiento</string>
     <string name="text_keyboard_layout_switch_target">Destino</string>
-    <string name="text_keyboard_layout_switch_target_default">Predeterminado (?123 / último diseño de símbolos)</string>
+    <string name="text_keyboard_layout_switch_target_default">Predeterminado (123 / último diseño de símbolos)</string>
     <string name="text_keyboard_layout_switch_target_text">Teclado de texto</string>
     <string name="text_keyboard_layout_switch_target_number">Teclado numérico</string>
     <string name="text_keyboard_layout_switch_target_symbol">Selector de símbolos</string>

@@ -1315,7 +1315,7 @@ object LayoutJsonUtils {
                 swipeUpLabel = directionalUpLabel,
                 swipeDownLabel = directionalDownLabel,
                 swipeLabel = ordinaryLabel,
-                displayText = key.label ?: "?123",
+                displayText = key.label ?: "123",
                 to = key.subLabel ?: "",
                 swipe = directionalLegacyMacro,
                 percentWidth = key.weight ?: 0.15f,

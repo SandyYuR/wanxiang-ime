@@ -84,7 +84,7 @@ class BundledPresetsUpgradeTest {
         val rows = base.getValue("default").jsonArray
         val bottom = rows.last().jsonArray.map { it.jsonObject }
         assertEquals("Symbol", bottom[0].getValue("subLabel").jsonPrimitive.content)
-        assertEquals("?123", bottom[1].getValue("label").jsonPrimitive.content)
+        assertEquals("123", bottom[1].getValue("label").jsonPrimitive.content)
         assertEquals("Number", bottom[1].getValue("subLabel").jsonPrimitive.content)
         assertEquals("LayoutSwitchKey", bottom[1].getValue("type").jsonPrimitive.content)
         for (field in listOf("backgroundColor", "shadowColor", "textColor")) {
@@ -107,7 +107,33 @@ class BundledPresetsUpgradeTest {
         assertEquals("、", comma.getValue("swipeUp").jsonObject.getValue("macro")
             .jsonArray[0].jsonObject.getValue("text").jsonPrimitive.content)
         assertTrue(bottom.none { it["type"]?.jsonPrimitive?.content == "LanguageKey" })
-        assertEquals("language_switch", bottom.single { it["type"]?.jsonPrimitive?.content == "SpaceKey" }
+        for (layoutId in listOf("wanxiang_t9", "wanxiang_14key", "wanxiang_17key", "wanxiang_zrm_18keys")) {
+            val preset = base.getValue(layoutId)
+            val presetRows = when (preset) {
+                is JsonObject -> preset.getValue("default").jsonArray
+                else -> preset.jsonArray
+            }
+            val presetBottom = presetRows.last().jsonArray.map { it.jsonObject }
+            assertTrue("$layoutId should not add LanguageKey by default",
+                presetBottom.none { it["type"]?.jsonPrimitive?.content == "LanguageKey" })
+            val symbol = presetBottom.single {
+                it["type"]?.jsonPrimitive?.content == "LayoutSwitchKey" &&
+                    it["label"]?.jsonPrimitive?.content == "符号"
+            }
+            assertEquals("Symbol", symbol.getValue("subLabel").jsonPrimitive.content)
+            val numpad = presetBottom.single {
+                it["type"]?.jsonPrimitive?.content == "LayoutSwitchKey" &&
+                    it["label"]?.jsonPrimitive?.content == "123"
+            }
+            assertEquals("Number", numpad.getValue("subLabel").jsonPrimitive.content)
+            assertEquals("$layoutId should start with the symbol and number keys",
+                listOf(symbol, numpad), presetBottom.take(2))
+            for (token in listOf("backgroundColorMonet", "shadowColorMonet", "textColorMonet")) {
+                assertEquals("$layoutId symbol $token", bottom[0].getValue(token), symbol.getValue(token))
+                assertEquals("$layoutId number $token", bottom[1].getValue(token), numpad.getValue(token))
+            }
+        }
+        assertEquals("ascii_mode_toggle", bottom.single { it["type"]?.jsonPrimitive?.content == "SpaceKey" }
             .getValue("swipe").jsonObject.getValue("macro").jsonArray[0].jsonObject.getValue("id").jsonPrimitive.content)
         val period = bottom[4]
         val slash = bottom[5]

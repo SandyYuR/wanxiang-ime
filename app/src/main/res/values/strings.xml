@@ -795,7 +795,7 @@
     <string name="text_keyboard_layout_space_label_hint">Leave blank to show the current scheme name (or Chinese/ASCII state) automatically.</string>
     <string name="text_keyboard_layout_space_swipe_hint">Only takes effect when "Swipe on space key to move cursor" is turned off; while it is on, swiping the space key moves the cursor instead.</string>
     <string name="text_keyboard_layout_switch_target">Target</string>
-    <string name="text_keyboard_layout_switch_target_default">Default (?123 / last symbol layout)</string>
+    <string name="text_keyboard_layout_switch_target_default">Default (123 / last symbol layout)</string>
     <string name="text_keyboard_layout_switch_target_text">Text keyboard</string>
     <string name="text_keyboard_layout_switch_target_number">Number keyboard</string>
     <string name="text_keyboard_layout_switch_target_symbol">Symbol picker</string>

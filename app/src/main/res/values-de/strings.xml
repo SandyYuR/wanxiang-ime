@@ -293,7 +293,7 @@
     <string name="text_keyboard_layout_alt_label">Alternatives Etikett</string>
     <string name="text_keyboard_layout_swipe_label">Wisch-Label</string>
     <string name="text_keyboard_layout_switch_target">Ziel</string>
-    <string name="text_keyboard_layout_switch_target_default">Standard (?123 / letztes Symbol-Layout)</string>
+    <string name="text_keyboard_layout_switch_target_default">Standard (123 / letztes Symbol-Layout)</string>
     <string name="text_keyboard_layout_switch_target_text">Texttastatur</string>
     <string name="text_keyboard_layout_switch_target_number">Zifferntastatur</string>
     <string name="text_keyboard_layout_switch_target_symbol">Symbolauswahl</string>

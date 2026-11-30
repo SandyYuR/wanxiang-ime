@@ -4,6 +4,7 @@ package org.fcitx.fcitx5.android.input.config
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import java.security.MessageDigest
 
 /** Only the bundled preset supplies default schema bindings. The old editor
  * still reads the legacy source during the staged migration. The runtime
@@ -12,6 +13,7 @@ internal object BuiltinLayoutCatalog {
     const val CHINESE_ID = "builtin-zh-26"
     const val ENGLISH_ID = "builtin-en-26"
     const val NUMBER_ID = "builtin-number"
+    val COMPACT_CHINESE_LAYOUT_IDS = setOf("builtin-zh-9", "builtin-zh-14", "builtin-zh-17", "builtin-zh-18")
     val DEFAULT_CHINESE_SCHEMA_IDS = listOf(
         "wanxiang_9key",
         "wanxiang_14key",
@@ -50,6 +52,56 @@ internal object BuiltinLayoutCatalog {
             layouts += preset("builtin-editor", "文本编辑", KeyboardRole.FUNCTION, it)
         }
         return KeyboardLayoutCatalog(KeyboardLayoutLibrary(layouts))
+    }
+
+    // Upgrade saved built-in rows only when the user has left them as shipped.
+    private val oldTwentySixRows = setOf(
+        "4acb8e9d5bc4c9b97ca2cc424ee00565f0146b541fd7240ec39add14dd6c4213",
+        "d3ef6cb072f6dd3ff9b42a43a1721687dc8c67b7c1b174755563bf0ab730686a",
+    )
+    private val oldFourteenAndEighteenRows = setOf(
+        "035f85fb2f27e03e84b1d36ed89ce3dc622523e48fbf8eb64c89c15b118b7a4f",
+        "bfd939084f407bff1fb8ecd3a18baba1f1b0e665165500371936885ddef7b658",
+        "4134df1d76129dc531c81ebd07777475bbc41a6071884caed742e6c9edcbd481",
+        "7fe10daefcc8dfa3d87a4a59fd2fc78fc7d1a245a878ee3c8b43b9bcac930342",
+    )
+    private val oldBottomRows = mapOf(
+        CHINESE_ID to oldTwentySixRows,
+        ENGLISH_ID to oldTwentySixRows,
+        "builtin-zh-9" to setOf(
+            "cfdb3d53132bc88db26449bb4bfd7a1c82c069affae6a2fc6ed54a128a468f8d",
+            "e507b882ae5d9cab7390033fb7c9200b89071497a23c8c35f85fc3434dc425c6",
+            "13d9b0ec8e185fe840ca76057419a6fea9273f59b0b7b62c2984598f71229af9",
+            "d27f76434fd1498bfaa9ae7811b4f4cfe303b18449776e462b12d447e1d4d818",
+            "ef32a740350e80a64e72cc8f0381b8afbde55352c10b71b7a18f54b1d5a8990b",
+        ),
+        "builtin-zh-14" to oldFourteenAndEighteenRows,
+        "builtin-zh-17" to setOf(
+            "035f85fb2f27e03e84b1d36ed89ce3dc622523e48fbf8eb64c89c15b118b7a4f",
+            "e4defb8804b831919ac3fbc3038ff8bf3df8a0770ee28c3348c72a722f8caa35",
+            "2eaa418673975fcb570233fd866e881b3da3509f0b0cc6a8c6c0dffcc8adf683",
+            "1915d4d8b235f3594d4d6f495330ebe01d0d57f5cd8ab5876177523394126995",
+            "a532f4fc20994f140c2ed78f26bd465d23bb9ea184ef7c9a681ea88100398658",
+        ),
+        "builtin-zh-18" to oldFourteenAndEighteenRows,
+    )
+
+    fun refreshPresetBottomRow(
+        saved: KeyboardLayoutDefinition,
+        preset: KeyboardLayoutDefinition,
+    ): KeyboardLayoutDefinition {
+        fun rows(content: JsonElement): JsonArray? =
+            (content as? JsonArray) ?: (content as? JsonObject)?.get("default") as? JsonArray
+        val previous = oldBottomRows[saved.id] ?: return saved
+        val content = saved.content
+        val savedRows = rows(content) ?: return saved
+        val bottom = savedRows.lastOrNull() as? JsonArray ?: return saved
+        val fingerprint = MessageDigest.getInstance("SHA-256").digest(bottom.toString().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        if (fingerprint !in previous) return saved
+        val presetBottom = rows(preset.content)?.lastOrNull() as? JsonArray ?: return saved
+        val updated = JsonArray(savedRows.dropLast(1) + listOf(presetBottom))
+        return saved.copy(content = if (content is JsonObject) JsonObject(content + ("default" to updated)) else updated)
     }
 
     /** Only the application preset knows these default scheme mappings. */

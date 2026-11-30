@@ -36,7 +36,7 @@ class KeyboardEditorUiBuilder(private val activity: android.content.Context) {
     /**
      * A selectable switch target for [org.fcitx.fcitx5.android.input.keyboard.LayoutSwitchKey].
      * The value is stored as the key's `subLabel`; an empty value selects the default
-     * behavior (last symbol layout, "?123").
+     * behavior (last symbol layout, "123").
      */
     data class SwitchTargetOption(val value: String, val labelRes: Int? = null)
 

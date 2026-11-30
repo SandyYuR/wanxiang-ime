@@ -389,7 +389,7 @@
     <string name="text_keyboard_layout_alt_label">代替ラベル</string>
     <string name="text_keyboard_layout_swipe_label">スワイプラベル</string>
     <string name="text_keyboard_layout_switch_target">ターゲット</string>
-    <string name="text_keyboard_layout_switch_target_default">デフォルト（?123 / 前回の記号レイアウト）</string>
+    <string name="text_keyboard_layout_switch_target_default">デフォルト（123 / 前回の記号レイアウト）</string>
     <string name="text_keyboard_layout_switch_target_text">テキストキーボード</string>
     <string name="text_keyboard_layout_switch_target_number">数字キーボード</string>
     <string name="text_keyboard_layout_switch_target_symbol">記号ピッカー</string>

@@ -1498,12 +1498,17 @@ class TextKeyboard private constructor(
                         ?: parseAuxBarConfig(rowsElement)
                     state.auxBarKeys = parseAuxBarKeys(layout.content)
                         .ifEmpty { parseAuxBarKeys(rowsElement) }
+                    val compactLabels = layout.id in BuiltinLayoutCatalog.COMPACT_CHINESE_LAYOUT_IDS
                     val key = "${cacheKeyPrefix()}layout:${layout.id}:${variant.name}:$showLangSwitch:${layoutDisplayContextKey(rows)}:legacyUp=$legacyTargetIsUp"
                     state.rowCacheKey = key
                     return cachedKeyDefLayouts.getOrPut(key) {
                         rows.map { row ->
                             LayoutJsonUtils.parseKeyJsonArray(row.jsonArray, showLangSwitch).mapNotNull {
                                 LayoutJsonUtils.createKeyDef(it, subModeLabel, schemaId, subModeName, legacyTargetIsUp)
+                                    ?.also { def ->
+                                        def.appearance.compactUppercaseLabels = compactLabels &&
+                                            (def is AlphabetKey || def is MacroKey)
+                                    }
                             }
                         }
                     }
@@ -1664,7 +1669,7 @@ class TextKeyboard private constructor(
                     BackspaceKey()
                 ),
                 listOf(
-                    LayoutSwitchKey("?123", ""),
+                    LayoutSwitchKey("123", "Number"),
                     CommaKey(0.1f, KeyDef.Appearance.Variant.Alternative),
                     LayoutSwitchKey("符号", "Symbol", 0.12f),
                     SpaceKey(),

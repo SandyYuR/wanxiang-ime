@@ -509,7 +509,7 @@ class KeyEditorForm(
             "LayoutSwitchKey" -> {
                 val labelEdit = uiBuilder.createEditField(
                     getString(R.string.text_keyboard_layout_key_label),
-                    keyData["label"] as? String ?: "?123"
+                    keyData["label"] as? String ?: "123"
                 )
                 layoutSwitchLabelEdit = labelEdit.second
                 fieldsContainer.addView(labelEdit.first)
@@ -1627,7 +1627,7 @@ class KeyEditorForm(
             }
 
             "LayoutSwitchKey" -> {
-                val label = layoutSwitchLabelEdit?.text?.toString()?.ifEmpty { "?123" }.orEmpty()
+                val label = layoutSwitchLabelEdit?.text?.toString()?.ifEmpty { "123" }.orEmpty()
                 if (label.isNotEmpty()) draft["label"] = label
                 val target = (layoutSwitchTargetSpinner?.selectedItem as? KeyboardEditorUiBuilder.SwitchTargetOption)
                     ?.value
@@ -2157,7 +2157,7 @@ class KeyEditorForm(
             }
 
             "LayoutSwitchKey" -> {
-                newKey["label"] = layoutSwitchLabelEdit?.text?.toString()?.ifEmpty { "?123" }.orEmpty()
+                newKey["label"] = layoutSwitchLabelEdit?.text?.toString()?.ifEmpty { "123" }.orEmpty()
                 val target = (layoutSwitchTargetSpinner?.selectedItem as? KeyboardEditorUiBuilder.SwitchTargetOption)
                     ?.value
                     .orEmpty()

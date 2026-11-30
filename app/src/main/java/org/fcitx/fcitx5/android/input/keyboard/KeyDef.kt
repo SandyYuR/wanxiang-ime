@@ -114,6 +114,8 @@ open class KeyDef(
          */
         var directionalSwipeLabels: Boolean = false
 
+        internal var compactUppercaseLabels: Boolean = false
+
         enum class Variant {
             Normal, AltForeground, Alternative, Accent
         }
