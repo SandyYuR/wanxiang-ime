@@ -1694,6 +1694,7 @@ class InputView(
         keyboardBottomPadding,
         keyboardBottomPaddingLandscape,
         textKeyboardLayoutProfile,
+        keyboardPrefs.schemaKeyboardBindings,
         keyboardPrefs.splitKeyboardEnabled,
         keyboardPrefs.splitKeyboardThreshold,
         keyboardPrefs.splitKeyboardGapPercent,
@@ -3220,7 +3221,8 @@ class InputView(
                 key == keyboardPrefs.splitKeyboardGapPercent.key ||
                 key == keyboardPrefs.splitKeyboardDuplicateMiddleKey.key ||
                 key == keyboardPrefs.splitKeyboardAlignHalves.key ||
-                key == textKeyboardLayoutProfile.key) {
+                key == textKeyboardLayoutProfile.key ||
+                key == keyboardPrefs.schemaKeyboardBindings.key) {
                 (windowManager.getEssentialWindow(KeyboardWindow) as? KeyboardWindow)?.refreshAllKeyboards()
             }
 

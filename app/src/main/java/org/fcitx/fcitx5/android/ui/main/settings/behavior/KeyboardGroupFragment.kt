@@ -28,14 +28,11 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceUi
-import org.fcitx.fcitx5.android.input.config.ConfigProviders
+import org.fcitx.fcitx5.android.input.config.KeyboardLibraryStore
+import org.fcitx.fcitx5.android.input.config.KeyboardRole
 import org.fcitx.fcitx5.android.input.keyboard.NumericLayoutResolver
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
-import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupAction
-import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManager
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.webeditor.ImeWebEditorBridgeServer
 import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 import org.fcitx.fcitx5.android.utils.queryFileName
@@ -51,7 +48,6 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
     private val group: Int get() = arguments?.getInt("group", -1) ?: -1
     private val viewModel: MainViewModel by activityViewModels()
 
-    private var textLayoutManagerPreference: Preference? = null
     private var webEditorBridgePreference: Preference? = null
     private var numericLayoutOverridePreference: Preference? = null
     private var customKeySoundPreference: Preference? = null
@@ -62,13 +58,6 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
         if (uri == null) return@registerForActivityResult
         importKeySound(uri)
     }
-    private data class LayoutLayerCache(
-        val path: String?,
-        val lastModified: Long,
-        val layers: List<String>
-    )
-    private var layoutLayerCache: LayoutLayerCache? = null
-
     override fun onPreferenceUiCreated(screen: PreferenceScreen) {
         val groupKeys = KEYS_BY_GROUP[group] ?: emptySet()
 
@@ -84,14 +73,9 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
 
         // Group 5 extras: keyboard definition tools
         if (group == GROUP_EDITORS) {
-            val managerEntry = SettingsGroupSpecs.keyboardLayoutManager
-            textLayoutManagerPreference = addTool(screen, "tool_text_layout_manager",
-                managerEntry.title, buildCurrentTextLayoutFileSummary()
-            ) { startActivity(Intent(requireContext(), (managerEntry.action as SettingsGroupAction.Launch).activityClass)) }
-
-            addTool(screen, "tool_text_layout_editor",
-                R.string.edit_text_keyboard_layout, ""
-            ) { startActivity(Intent(requireContext(), TextKeyboardLayoutEditorActivity::class.java)) }
+            addTool(screen, "tool_text_layout_manager",
+                R.string.keyboard_library_title, getString(R.string.keyboard_library_summary)
+            ) { startActivity(Intent(requireContext(), TextKeyboardLayoutProfileManagerActivity::class.java)) }
 
             numericLayoutOverridePreference = addTool(screen, "tool_numeric_layout_override",
                 R.string.numeric_layout_override_title,
@@ -160,7 +144,6 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
                 "show_candidate_index_badge", "tool_numeric_layout_override" -> R.drawable.ic_number_pad
                 "show_voice_input_button", "preferred_voice_input" -> R.drawable.ic_baseline_keyboard_voice_24
                 "tool_text_layout_manager" -> R.drawable.ic_settings_folder_manage
-                "tool_text_layout_editor" -> R.drawable.ic_baseline_edit_24
                 "tool_popup_editor" -> R.drawable.ic_baseline_emoji_symbols_24
                 "tool_web_editor_bridge" -> R.drawable.ic_baseline_code_24
                 "tool_js_voice_plugins" -> R.drawable.ic_baseline_extension_24
@@ -184,7 +167,6 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
             customKeySoundPreference?.summary = buildCustomKeySoundSummary()
         }
         if (group == GROUP_EDITORS) {
-            updateTextLayoutManagerSummary()
             numericLayoutOverridePreference?.summary = buildNumericLayoutOverrideSummary()
             updateWebEditorBridgeStatus()
         }
@@ -264,100 +246,35 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
         }
     }
 
-    /**
-     * 在管理页切换或启用另一份布局后返回，本页会走 onResume；
-     * 管理入口必须重读偏好，不能只在创建时填一次摘要，否则返回后仍显示旧文件名。
-     */
-    private fun updateTextLayoutManagerSummary() {
-        textLayoutManagerPreference?.summary = buildCurrentTextLayoutFileSummary()
-    }
-
-    private fun buildCurrentTextLayoutFileSummary() = getString(
-        R.string.text_keyboard_layout_file_select_summary,
-        displayProfile(currentTextLayoutProfile())
-    )
-
-    private fun currentTextLayoutProfile() =
-        UserConfigFiles.normalizeTextKeyboardLayoutProfile(
-            AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.getValue()
-        ) ?: UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE
-
-    private fun displayProfile(profile: String) =
-        if (profile == UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE)
-            getString(R.string.default_) else profile
-
     private fun buildNumericLayoutOverrideSummary(): String {
         val value = AppPrefs.getInstance().keyboard.numericLayoutOverride.getValue().trim()
-        val entries = collectLayoutLayerEntries()
-        val autoKey = NumericLayoutResolver.autoDetect(entries, NUMERIC_PREFERRED_BASES)
-        val autoSummary = getString(
-            R.string.numeric_layout_override_auto_summary,
-            autoKey?.let(LayoutJsonUtils::displayLayoutEntry) ?: getString(R.string.numeric_layout_override_builtin)
-        )
+        val source = KeyboardLibraryStore.activeProjection()
+        val selected = source?.catalog?.layouts?.get(value)?.takeIf { it.role == KeyboardRole.NUMBER }
+        val default = source?.catalog?.resolve(KeyboardRole.NUMBER)?.name
+            ?: getString(R.string.numeric_layout_override_builtin)
         return when {
-            value.isEmpty() -> autoSummary
-            value == NumericLayoutResolver.BUILTIN ->
-                getString(R.string.numeric_layout_override_builtin)
-            value in entries -> LayoutJsonUtils.displayLayoutEntry(value)
-            // 旧值多半是上一个套装留下的布局键。运行时已经按自动发现处理，
-            // 摘要必须说清楚真正生效的是哪一项，否则「不可用」看起来像功能坏了。
-            else -> getString(R.string.numeric_layout_override_unavailable, value) +
-                " · " + autoSummary
-        }
-    }
-
-    /**
-     * 列出当前启用的布局文件中的层：基础布局与 ime:submode 子布局。
-     * 复用布局编辑器（LayoutDataManager.parseJsonText）的解析逻辑，与编辑页
-     * 下拉框枚举的层完全一致。
-     */
-    private fun collectLayoutLayerEntries(): List<String> {
-        val file = ConfigProviders.provider.textKeyboardLayoutFile()
-        if (file?.isFile != true) {
-            val json = ConfigProviders.provider.textKeyboardLayoutJson() ?: return emptyList()
-            return LayoutDataManager(requireContext()).parseJsonText(
-                json.toString(), "builtin", fallbackToDefault = false
-            ).keys.sorted()
-        }
-        val path = file.absolutePath
-        val lastModified = file.takeIf { it.exists() }?.lastModified() ?: 0L
-        layoutLayerCache?.takeIf {
-            it.path == path && it.lastModified == lastModified
-        }?.let { return it.layers }
-        val text = runCatching { file.readText() }.getOrNull() ?: return emptyList()
-        val parsed = runCatching {
-            LayoutDataManager(requireContext()).parseJsonText(text, file.name, fallbackToDefault = false)
-        }.getOrNull() ?: return emptyList()
-        return parsed.keys.sorted().also {
-            layoutLayerCache = LayoutLayerCache(path, lastModified, it)
+            value == NumericLayoutResolver.BUILTIN -> getString(R.string.numeric_layout_override_builtin)
+            selected != null -> selected.name
+            else -> getString(R.string.numeric_layout_override_auto_summary, default)
         }
     }
 
     private fun showNumericLayoutOverrideDialog() {
-        val auto = getString(R.string.numeric_layout_override_auto)
-        val builtin = getString(R.string.numeric_layout_override_builtin)
-        val layers = collectLayoutLayerEntries()
-        val items = listOf(auto, builtin) + layers.map(LayoutJsonUtils::displayLayoutEntry)
+        val layouts = KeyboardLibraryStore.activeProjection()?.catalog?.layouts?.values.orEmpty()
+            .filter { it.role == KeyboardRole.NUMBER }.sortedBy { it.name }
+        val items = listOf(getString(R.string.numeric_layout_override_auto),
+            getString(R.string.numeric_layout_override_builtin)) +
+            layouts.map { it.name + if (it.alias.isBlank()) "" else " · " + it.alias }
+        val ids = listOf("", NumericLayoutResolver.BUILTIN) + layouts.map { it.id }
         val current = AppPrefs.getInstance().keyboard.numericLayoutOverride.getValue().trim()
-        val checked = when {
-            current.isEmpty() -> 0
-            current == NumericLayoutResolver.BUILTIN -> 1
-            else -> layers.indexOf(current).takeIf { it >= 0 }?.plus(2) ?: 0
-        }
         SettingsChoiceDialogBuilder(requireContext())
             .setTitle(R.string.numeric_layout_override_title)
-            .setSettingsChoices(items.toTypedArray(), checked) { dialog, which ->
-                val value = when (which) {
-                    0 -> ""
-                    1 -> NumericLayoutResolver.BUILTIN
-                    else -> layers[which - 2]
-                }
-                AppPrefs.getInstance().keyboard.numericLayoutOverride.setValue(value)
+            .setSettingsChoices(items.toTypedArray(), ids.indexOf(current).coerceAtLeast(0)) { dialog, index ->
+                AppPrefs.getInstance().keyboard.numericLayoutOverride.setValue(ids[index])
                 numericLayoutOverridePreference?.summary = buildNumericLayoutOverrideSummary()
                 dialog.dismiss()
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .create()
             .show()
     }
 
@@ -416,7 +333,7 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
          * 设置页没有真实输入法上下文，按本应用的固定基线（rime）优先；
          * 其他文件交给「只有一套基线带数字层」的兜底规则。
          */
-        private val NUMERIC_PREFERRED_BASES = listOf("rime", "default")
+
 
         const val GROUP_LAYOUT = 0
         const val GROUP_BEHAVIOR = 1

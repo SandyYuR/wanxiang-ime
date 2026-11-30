@@ -44,9 +44,10 @@ internal data class MultiItem(
     val current: Boolean = false,
     val failed: Boolean = false,
     val runtimeSettingsLoaded: Boolean = runtimeSettings.isNotEmpty(),
+    val keyboardBindingAvailable: Boolean = false,
 ) {
     val canExpand get() = !failed &&
-        (runtimeSettings.isNotEmpty() || (selected && !runtimeSettingsLoaded))
+        (runtimeSettings.isNotEmpty() || (selected && (!runtimeSettingsLoaded || keyboardBindingAvailable)))
 }
 
 /** Expansion is UI state, separate from the persisted enabled scheme list. */
@@ -76,6 +77,8 @@ internal class SchemeSettingsList(
     private val onMinimumReached: () -> Unit,
     private val onSettingChanged: (MultiItem, RuntimeSetting, List<String>) -> Unit,
     private val onLoadSettings: (MultiItem) -> Unit,
+    private val onChooseKeyboard: ((MultiItem, (String) -> Unit) -> Unit)? = null,
+    private val keyboardSummary: (MultiItem) -> String = { "" },
 ) {
     private val models = items.associateBy { it.id }.toMutableMap()
     val entries get() = models.values.toList()
@@ -106,12 +109,13 @@ internal class SchemeSettingsList(
         val item = models[id] ?: return
         if (settings != null) {
             models[id] = item.copy(runtimeSettings = settings, runtimeSettingsLoaded = true)
-            if (settings.isEmpty()) expansion.expanded.remove(id)
+            if (settings.isEmpty() && !item.keyboardBindingAvailable) expansion.expanded.remove(id)
             schemeRows.firstOrNull { it.id == id }?.buildSettings(settings)
         } else {
             // A transient read error is not evidence of a failed deployment.
             // Collapse so the next explicit expansion can retry.
-            expansion.expanded.remove(id)
+            if (!item.keyboardBindingAvailable) expansion.expanded.remove(id)
+            else schemeRows.firstOrNull { it.id == id }?.buildSettings(item.runtimeSettings)
         }
         schemeRows.firstOrNull { it.id == id }?.refresh()
     }
@@ -180,6 +184,20 @@ internal class SchemeSettingsList(
     private inner class SchemeRow(initial: MultiItem) {
         val id = initial.id
         private val body = column().apply { setPaddingRelative(dp(48), 0, dp(4), dp(4)) }
+        private val bindingSummary = label("", 14f, secondary)
+        private val bindingRow = line().apply {
+            minimumHeight = dp(52)
+            addView(label(context.getString(R.string.rime_schema_keyboard), 15f),
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(bindingSummary.apply { gravity = Gravity.END; maxLines = 2 },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(expandIcon(), LinearLayout.LayoutParams(dp(24), dp(24)))
+            clickSurface {
+                val item = models.getValue(this@SchemeRow.id)
+                if (!deploying && item.selected && !item.failed)
+                    onChooseKeyboard?.invoke(item) { bindingSummary.text = it }
+            }
+        }
         private val arrow = expandIcon()
         private val loading = ProgressBar(context, null, android.R.attr.progressBarStyleSmall).apply {
             isVisible = false
@@ -246,12 +264,18 @@ internal class SchemeSettingsList(
         fun buildSettings(settings: List<RuntimeSetting>) {
             body.removeAllViews()
             rows.keys.removeAll { it.first == id }
-            settings.forEach { setting ->
+            val insertAt = settings.indexOfFirst { it.group == "input_types" }.let { if (it < 0) 0 else it + 1 }
+            settings.forEachIndexed { index, setting ->
+                if (index == insertAt && initialBindingAvailable()) body.addView(bindingRow)
                 val row = SettingRow(id, setting)
                 rows[id to setting.group] = row
                 body.addView(row.root)
             }
+            if (insertAt == settings.size && initialBindingAvailable()) body.addView(bindingRow)
+            bindingSummary.text = keyboardSummary(models.getValue(id))
         }
+
+        private fun initialBindingAvailable() = models.getValue(id).keyboardBindingAvailable
 
         fun refresh() {
             val item = models.getValue(id)
@@ -263,7 +287,9 @@ internal class SchemeSettingsList(
             title.isFocusable = title.isEnabled
             val expanded = expandable && id in expansion.expanded
             val busy = id in pendingLoads
-            body.isVisible = expanded && item.runtimeSettings.isNotEmpty()
+            body.isVisible = expanded && (item.runtimeSettings.isNotEmpty() || item.keyboardBindingAvailable)
+            bindingRow.isEnabled = !deploying && item.selected && !item.failed && !busy
+            bindingRow.isClickable = bindingRow.isEnabled
             loading.isVisible = expanded && busy
             arrow.isVisible = expandable && !(expanded && busy)
             arrow.rotation = if (expanded) 180f else 0f

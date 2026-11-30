@@ -25,6 +25,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.RawConfig
+import org.fcitx.fcitx5.android.input.config.KeyboardLibraryStore
+import org.fcitx.fcitx5.android.input.config.KeyboardLayoutCatalog
+import org.fcitx.fcitx5.android.input.config.KeyboardRole
+import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
+import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
 import org.fcitx.fcitx5.android.ui.common.BaseDynamicListUi
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.withSettingsPage
@@ -45,6 +50,7 @@ class GenericMultiSelectFragment : Fragment() {
     private var configurationRevision: StateFlow<Long>? = null
     private var loadedRevision: Long? = null
     private val schemeRefresh = Mutex()
+    private var keyboardCatalog: KeyboardLayoutCatalog? = null
 
     private val isSchemaSelector: Boolean
         get() = args.addon == ADDON_RIME && args.path == PATH_SCHEMA_SELECTOR &&
@@ -143,7 +149,8 @@ class GenericMultiSelectFragment : Fragment() {
                 cfg.subItems?.joinToString(",") { it.name },
                 payload.length
             )
-            if (isSchemaSelector) items.map { it.copy(current = !it.failed && it.id == current) } else items
+            if (isSchemaSelector) items.map { it.copy(current = !it.failed && it.id == current,
+                keyboardBindingAvailable = true) } else items
         }
 
     private fun renderSchemes(root: FrameLayout, items: List<MultiItem>,
@@ -156,6 +163,8 @@ class GenericMultiSelectFragment : Fragment() {
             },
             onSettingChanged = ::switchRuntimeSetting,
             onLoadSettings = ::loadSchemeSettings,
+            onChooseKeyboard = ::chooseKeyboard,
+            keyboardSummary = ::keyboardSummary,
         )
         schemes = schemeUi
         root.removeAllViews()
@@ -200,11 +209,56 @@ class GenericMultiSelectFragment : Fragment() {
         }
     }
 
+    private fun keyboardSummary(item: MultiItem): String {
+        val layout = keyboardCatalog?.resolve(KeyboardRole.CHINESE, item.id, KeyboardLibraryStore.bindings())
+        return layout?.let { it.name + if (it.alias.isBlank()) "" else " · " + it.alias }
+            ?: getString(R.string.default_)
+    }
+
+    private fun chooseKeyboard(item: MultiItem, updated: (String) -> Unit) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val catalog = withContext(Dispatchers.IO) { KeyboardLibraryStore.read() }
+                keyboardCatalog = catalog
+                if (!isAdded) return@launch
+                val layouts = catalog.layouts.values.filter {
+                    it.role == KeyboardRole.CHINESE || it.role == KeyboardRole.ENGLISH
+                }.sortedWith(compareBy({ it.name }, { it.alias }))
+                val current = KeyboardLibraryStore.bindings()[item.id]
+                val default = catalog.resolve(KeyboardRole.CHINESE, item.id)?.name.orEmpty()
+                val labels = listOf(getString(R.string.rime_schema_keyboard_default, default)) +
+                    layouts.map { it.name + if (it.alias.isEmpty()) "" else " · " + it.alias }
+                SettingsChoiceDialogBuilder(requireContext())
+                    .setTitle(R.string.rime_schema_keyboard)
+                    .setSettingsChoices(labels.toTypedArray(), layouts.indexOfFirst { it.id == current } + 1) { dialog, index ->
+                        dialog.dismiss()
+                        try {
+                            KeyboardLibraryStore.bind(item.id, layouts.getOrNull(index - 1)?.id)
+                            updated(keyboardSummary(item))
+                        } catch (e: Exception) {
+                            Timber.w(e, "Failed to bind keyboard to %s", item.id)
+                            context?.toast(R.string.keyboard_library_error)
+                        }
+                    }.setNegativeButton(android.R.string.cancel, null).show()
+            } catch (c: CancellationException) { throw c }
+            catch (e: Exception) {
+                Timber.w(e, "Failed to load keyboard choices")
+                context?.toast(R.string.keyboard_library_error)
+            }
+        }
+    }
+
     private fun loadSchemeSettings(item: MultiItem) {
         val schemeUi = schemes ?: return
         viewLifecycleOwner.lifecycleScope.launch {
             var settings: List<RuntimeSetting>? = null
             try {
+                if (keyboardCatalog == null) {
+                    keyboardCatalog = withContext(Dispatchers.IO) {
+                        runCatching { KeyboardLibraryStore.read() }
+                            .onFailure { Timber.w(it, "Failed to load keyboard library") }.getOrNull()
+                    }
+                }
                 settings = viewModel.fcitx.runOnReady { readRuntimeSettings(item.id) }
             } catch (c: CancellationException) {
                 throw c
@@ -367,6 +421,7 @@ class GenericMultiSelectFragment : Fragment() {
         schemes = null
         configurationRevision = null
         loadedRevision = null
+        keyboardCatalog = null
         isLoading = true
         super.onDestroyView()
     }

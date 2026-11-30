@@ -22,6 +22,13 @@ import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.core.KeyState
 import org.fcitx.fcitx5.android.core.KeyStates
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
+import org.fcitx.fcitx5.android.input.config.BuiltinKeyboardLayout
+import org.fcitx.fcitx5.android.input.config.BuiltinLayoutCatalog
+import org.fcitx.fcitx5.android.input.config.KeyboardLayoutDefinition
+import org.fcitx.fcitx5.android.input.config.KeyboardRole
+import org.fcitx.fcitx5.android.input.config.KeyboardLibraryStore
+import org.fcitx.fcitx5.android.input.config.ConfigProviders
+import org.fcitx.fcitx5.android.input.config.DefaultConfigProvider
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.theme.Theme
@@ -479,6 +486,11 @@ class TextKeyboard private constructor(
         fun resolveNumericLayoutKey(): String? {
             val json = textLayoutJson ?: return null
             val preference = AppPrefs.getInstance().keyboard.numericLayoutOverride.getValue()
+            libraryProjection()?.takeIf { it.json === json }?.let { source ->
+                if (preference == NumericLayoutResolver.BUILTIN) return null
+                if (source.catalog.layouts[preference]?.role == KeyboardRole.NUMBER) return preference
+                return "数字".takeIf { json.containsKey(it) }
+            }
             return NumericLayoutResolver.resolve(json, preference, numericLayoutPreferredBases())
         }
 
@@ -556,12 +568,16 @@ class TextKeyboard private constructor(
             if (passwordDefaultLayout) {
                 return parseLayoutHeightPercentOverride(json["default"])
             }
+            presetLayout(json, currentIme)?.let { layout ->
+                return parseLayoutHeightPercentOverride(presetRows(layout, LayoutVariant.Docked))
+                    ?: parseLayoutHeightPercentOverride(layout.content)
+            }
 
             val imeLayoutElement = json[currentIme.uniqueName] ?: json[currentIme.displayName]
             if (imeLayoutElement != null) {
                 val subModeLabel = currentIme.subMode.label
                 val subModeName = currentIme.subMode.name
-                val schemaId = schemaIdFromSubModeIcon(currentIme.subMode.icon)
+                val schemaId = layoutSchemaId(currentIme)
                 // 键盘高度只按屏幕方向取（keyboard_height_percent_landscape），与排列形态无关：
                 // 分体与否取决于键盘宽度，这里读不到（本函数是窗口级调用，可能先于任何键盘存在）。
                 val rowsElement = resolveVariantRowsElement(
@@ -588,6 +604,9 @@ class TextKeyboard private constructor(
         fun currentBaseLayoutKey(): String? {
             val currentIme = ime
             val json = textLayoutJson
+            if (!passwordDefaultLayout && libraryProjection()?.json === json && json != null) {
+                presetLayout(json, currentIme)?.id?.takeIf { json.containsKey(it) }?.let { return it }
+            }
             if (currentIme == null) return "default".takeIf { json?.containsKey(it) == true }
             return when {
                 json?.containsKey(currentIme.uniqueName) == true -> currentIme.uniqueName
@@ -602,6 +621,11 @@ class TextKeyboard private constructor(
             forcedLayoutKey?.let { forced ->
                 if (json != null && containsLayoutKey(json, forced)) return forced
             }
+            if (!passwordDefaultLayout) {
+                presetLayout(json, ime)?.let { layout ->
+                    BuiltinLayoutCatalog.legacyKey(layout.id)?.let { return it }
+                }
+            }
             val base = currentBaseLayoutKey() ?: return null
             if (json == null) return base
             val subMode = ime?.subMode
@@ -609,10 +633,44 @@ class TextKeyboard private constructor(
                 json = json,
                 base = base,
                 subModeLabel = subMode?.label.orEmpty(),
-                schemaId = schemaIdFromSubModeIcon(subMode?.icon.orEmpty()),
+                schemaId = layoutSchemaId(ime),
                 subModeName = subMode?.name.orEmpty()
             )
             return subModeKey ?: base
+        }
+
+        /** The independent library is indexed once. Old user files and explicit editor
+         * previews continue through their source adapter until the editor migration. */
+        private fun libraryProjection(): KeyboardLibraryStore.Projection? =
+            if (previewLayoutOverride == null && ConfigProviders.provider === DefaultConfigProvider)
+                KeyboardLibraryStore.activeProjection() else null
+
+        private fun presetLayout(json: JsonObject?, entry: InputMethodEntry?): KeyboardLayoutDefinition? {
+            val role = if (entry?.subMode?.name == DirectRimeInputMethodEntryCache.LATIN_MODE_NAME)
+                KeyboardRole.ENGLISH else KeyboardRole.CHINESE
+            libraryProjection()?.takeIf { it.json === json }?.let { source ->
+                return source.catalog.resolve(role, entry?.schemaId, source.bindings)
+                    ?: BuiltinKeyboardLayout.catalog?.layouts?.get(
+                        if (role == KeyboardRole.ENGLISH) BuiltinLayoutCatalog.ENGLISH_ID else BuiltinLayoutCatalog.CHINESE_ID)
+            }
+            if (!isBuiltinCatalogSource(json)) return null
+            return BuiltinKeyboardLayout.catalog?.resolve(role, entry?.schemaId)
+        }
+
+        private fun isBuiltinCatalogSource(json: JsonObject?): Boolean =
+            json != null && previewLayoutOverride == null &&
+                (json === BuiltinKeyboardLayout.json || libraryProjection()?.json === json)
+
+        private fun presetRows(layout: KeyboardLayoutDefinition, variant: LayoutVariant): JsonElement? =
+            LayoutVariantResolver.resolveRowsElement(layout.content, variant, emptyList())
+
+        // Legacy key-label overrides still accept synthetic preview icons. ASCII
+        // layout selection must not accidentally match the hidden Chinese schema.
+        private fun layoutSchemaId(entry: InputMethodEntry?): String {
+            if (entry?.subMode?.name == DirectRimeInputMethodEntryCache.LATIN_MODE_NAME) return ""
+            return entry?.schemaId.orEmpty().ifBlank {
+                schemaIdFromSubModeIcon(entry?.subMode?.icon.orEmpty())
+            }
         }
 
         private fun schemaIdFromSubModeIcon(icon: String): String {
@@ -824,7 +882,7 @@ class TextKeyboard private constructor(
             val currentIme = state.ime
             val subModeLabel = currentIme?.subMode?.label.orEmpty()
             val subModeName = currentIme?.subMode?.name.orEmpty()
-            val schemaId = schemaIdFromSubModeIcon(currentIme?.subMode?.icon.orEmpty())
+            val schemaId = layoutSchemaId(currentIme)
             val legacyTargetIsUp = legacySwipeTargetIsUp()
             return state.auxBarKeys.mapNotNull { keyMap ->
                 runCatching {
@@ -845,6 +903,22 @@ class TextKeyboard private constructor(
 
         @Synchronized
         fun setCurrentLayoutHeightPercentOverride(percent: Int): Boolean {
+            if (percent !in 10..90) return false
+            libraryProjection()?.let { source ->
+                val forced = forcedLayoutKey
+                val layout = when {
+                    forced == "数字" -> source.catalog.resolve(KeyboardRole.NUMBER)
+                    forced == "default" || passwordDefaultLayout ->
+                        source.catalog.resolve(KeyboardRole.ENGLISH)
+                    forced != null -> source.catalog.layouts[forced]
+                    else -> presetLayout(source.json, ime)
+                } ?: return false
+                val key = if (isLandscapeNow()) LAYOUT_META_HEIGHT_PERCENT_LANDSCAPE_KEY
+                    else LAYOUT_META_HEIGHT_PERCENT_KEY
+                return runCatching { KeyboardLibraryStore.setHeight(layout.id, key, percent) }
+                    .onFailure { timber.log.Timber.e(it, "Failed to save keyboard height") }
+                    .getOrDefault(false)
+            }
             val layoutKey = currentHeightOverrideTargetLayoutKey() ?: return false
             return setLayoutHeightPercentOverride(layoutKey, percent)
         }
@@ -933,6 +1007,15 @@ class TextKeyboard private constructor(
                 // A preview supplies its own JSON and must not disturb the real snapshot or the
                 // file watcher (see E9).
                 previewLayoutOverride?.let { return it }
+                libraryProjection()?.let { source ->
+                    if (cachedRawLayoutJson !== source.json) {
+                        cachedRawLayoutJson = source.json
+                        lastRawLayoutFile = null
+                        lastRawModified = source.revision
+                        cachedKeyDefLayouts.clear()
+                    }
+                    return source.json
+                }
                 val providers = org.fcitx.fcitx5.android.input.config.ConfigProviders
                 val provider = providers.provider
                 val memoryJson = provider.textKeyboardLayoutJson()
@@ -981,7 +1064,7 @@ class TextKeyboard private constructor(
 
         private fun getTextLayoutJsonForIme(displayName: String): JsonArray? {
             val json = textLayoutJson ?: return null
-            return json[displayName]?.jsonArray
+            return parseLayoutArray(json[displayName])
         }
 
         internal fun getLayout(state: TextKeyboardLayoutState): List<List<KeyDef>> {
@@ -990,7 +1073,7 @@ class TextKeyboard private constructor(
             val imeName = ime?.uniqueName
             val subModeLabel = ime?.subMode?.label ?: ""
             val subModeName = ime?.subMode?.name ?: ""
-            val schemaId = schemaIdFromSubModeIcon(ime?.subMode?.icon ?: "")
+            val schemaId = layoutSchemaId(ime)
             val displayTextContextCacheKey = listOf(schemaId, subModeLabel, subModeName)
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
@@ -1023,7 +1106,9 @@ class TextKeyboard private constructor(
                         }
                         // 强制层（数字键盘 / 层切换目标）同样支持形态变体：横屏分体下把
                         // 数字层换成一套更宽的排列是常见诉求。
-                        val rowsElement = resolveVariantRowsElement(
+                        val rowsElement = if (isBuiltinCatalogSource(json)) {
+                            LayoutVariantResolver.resolveRowsElement(forcedElement, state.variant, emptyList())
+                        } else resolveVariantRowsElement(
                             layoutElement = forcedElement,
                             variant = state.variant,
                             subModeLabel = subModeLabel,
@@ -1039,7 +1124,9 @@ class TextKeyboard private constructor(
                             parseLayoutHeightPercentOverride(rowsElement)
                                 ?: parseLayoutHeightPercentOverride(json[baseName])
                         }
-                        val auxElement = auxBarElement(forcedElement)
+                        val auxElement = if (isBuiltinCatalogSource(json)) {
+                            LayoutVariantResolver.resolveAuxBarElement(forcedElement, state.variant, emptyList())
+                        } else auxBarElement(forcedElement)
                         state.auxBarConfig = parseAuxBarConfig(auxElement)
                             ?: parseAuxBarConfig(rowsElement)
                             ?: parseAuxBarConfig(forcedElement)
@@ -1117,6 +1204,27 @@ class TextKeyboard private constructor(
                 state.auxBarConfig = null
                 state.auxBarKeys = emptyList()
                 return getDefaultLayout(showLangSwitch)
+            }
+
+            presetLayout(json, ime)?.let { layout ->
+                val rowsElement = presetRows(layout, variant)
+                val rows = parseLayoutArray(rowsElement)
+                if (rows != null) {
+                    resolvedLayoutHeightPercentOverride = parseLayoutHeightPercentOverride(rowsElement)
+                        ?: parseLayoutHeightPercentOverride(layout.content)
+                    state.auxBarConfig = parseAuxBarConfig(layout.content)
+                        ?: parseAuxBarConfig(rowsElement)
+                    state.auxBarKeys = parseAuxBarKeys(layout.content)
+                        .ifEmpty { parseAuxBarKeys(rowsElement) }
+                    val key = "${cacheKeyPrefix()}layout:${layout.id}:${variant.name}:$showLangSwitch:$displayTextContextCacheKey:legacyUp=$legacyTargetIsUp"
+                    return cachedKeyDefLayouts.getOrPut(key) {
+                        rows.map { row ->
+                            LayoutJsonUtils.parseKeyJsonArray(row.jsonArray, showLangSwitch).mapNotNull {
+                                LayoutJsonUtils.createKeyDef(it, subModeLabel, schemaId, subModeName, legacyTargetIsUp)
+                            }
+                        }
+                    }
+                }
             }
 
             if (imeName != null) {
@@ -1451,21 +1559,27 @@ class TextKeyboard private constructor(
                 json[base]
             }
             return element?.let {
-                parseLayoutArray(
-                    resolveVariantRowsElement(
-                        layoutElement = it,
-                        variant = layoutVariant,
-                        subModeLabel = ime.subMode.label,
-                        schemaId = schemaIdFromSubModeIcon(ime.subMode.icon),
-                        subModeName = ime.subMode.name
-                    )
+                val resolved = if (isBuiltinCatalogSource(json)) {
+                    LayoutVariantResolver.resolveRowsElement(it, layoutVariant, emptyList())
+                } else resolveVariantRowsElement(
+                    layoutElement = it,
+                    variant = layoutVariant,
+                    subModeLabel = ime.subMode.label,
+                    schemaId = layoutSchemaId(ime),
+                    subModeName = ime.subMode.name
                 )
+                parseLayoutArray(resolved)
             } ?: findLayoutElementByKey(json, forced)
+        }
+        if (!passwordDefaultLayout) {
+            presetLayout(json, ime)?.let {
+                parseLayoutArray(presetRows(it, layoutVariant))?.let { rows -> return rows }
+            }
         }
         val imeLayoutElement = json[ime.uniqueName] ?: json[ime.displayName]
         if (imeLayoutElement != null) {
             val subModeLabel = ime.subMode.run { label.ifEmpty { name.ifEmpty { "" } } }
-            val schemaId = schemaIdFromSubModeIcon(ime.subMode.icon)
+            val schemaId = layoutSchemaId(ime)
             val subModeName = ime.subMode.name
             // 形态优先：本层的形态变体 → 方案细分 → 方案条目内部的形态变体。
             val rowsElement = resolveVariantRowsElement(
@@ -1489,7 +1603,7 @@ class TextKeyboard private constructor(
                 layoutElement = defaultElement,
                 variant = layoutVariant,
                 subModeLabel = ime.subMode.label,
-                schemaId = schemaIdFromSubModeIcon(ime.subMode.icon),
+                schemaId = layoutSchemaId(ime),
                 subModeName = ime.subMode.name
             )
         ) ?: parseLayoutArray(defaultElement)
@@ -1526,6 +1640,7 @@ class TextKeyboard private constructor(
             append('|').append(ime.subMode.icon)
             append('|').append(layoutVariant.name)
             append('|').append(lastRawModified)
+            append('|').append(presetLayout(textLayoutJson, ime)?.id.orEmpty())
         }
         if (cachedUsesSubModeKey == cacheKey) return cachedUsesSubModeValue
         val result = layoutUsesSubModeInternal(ime)
@@ -1539,6 +1654,9 @@ class TextKeyboard private constructor(
         forcedLayoutKey?.let { forced ->
             val rows = findLayoutElementByKey(json, forced) ?: return true
             return layoutArrayUsesSubMode(rows)
+        }
+        presetLayout(json, ime)?.let { layout ->
+            return parseLayoutArray(presetRows(layout, layoutVariant))?.let(::layoutArrayUsesSubMode) ?: true
         }
         val baseElement = json[ime.uniqueName] ?: json[ime.displayName] ?: json["default"]
         if (baseElement is JsonObject) {
@@ -1560,7 +1678,9 @@ class TextKeyboard private constructor(
 
     private fun layoutSignature(ime: InputMethodEntry): String {
         val json = textLayoutJson
+        val preset = presetLayout(json, ime)
         val layoutSource = when {
+            preset != null -> "layout:${preset.id}"
             json?.containsKey(ime.uniqueName) == true -> "u:${ime.uniqueName}"
             json?.containsKey(ime.displayName) == true -> "d:${ime.displayName}"
             else -> "default"
@@ -1579,6 +1699,7 @@ class TextKeyboard private constructor(
                 if (layoutUsesSubMode(ime)) {
                     append('|')
                     append(subModeLabel)
+                    append('|').append(layoutSchemaId(ime))
                 }
             }
             append('|')
@@ -1609,7 +1730,7 @@ class TextKeyboard private constructor(
         val displayName = currentIme?.displayName
         val subModeLabel = currentIme?.subMode?.label ?: ""
         val subModeName = currentIme?.subMode?.name ?: ""
-        val schemaId = schemaIdFromSubModeIcon(currentIme?.subMode?.icon ?: "")
+        val schemaId = layoutSchemaId(currentIme)
         // Only distinguish by sub mode when the layout actually renders sub-mode-specific
         // content; for flat layouts the KeyDef output is identical across sub modes and
         // including this context would invalidate the row cache on every shift toggle.
@@ -1625,10 +1746,12 @@ class TextKeyboard private constructor(
             "none"
         }
         val forced = forcedLayoutKey
+        val preset = presetLayout(json, currentIme)
         val branch = when {
             forced != null && json != null && findLayoutElementByKey(json, forced) != null ->
                 "forced:$forced"
             passwordDefaultLayout -> "pwd-default:${layoutVariant.name}"
+            preset != null -> "layout:${preset.id}:${layoutVariant.name}"
             imeName != null && json != null &&
                 (json[imeName] != null || displayName?.let { json[it] } != null) -> {
                 val imeLayoutElement = json[imeName] ?: displayName?.let { json[it] }

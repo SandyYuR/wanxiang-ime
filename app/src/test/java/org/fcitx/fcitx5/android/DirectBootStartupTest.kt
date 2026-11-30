@@ -31,6 +31,8 @@ import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.input.config.DefaultConfigProvider
+import org.fcitx.fcitx5.android.input.config.BuiltinKeyboardLayout
+import org.fcitx.fcitx5.android.input.config.KeyboardLibraryStore
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardContent
 import org.fcitx.fcitx5.android.input.font.DefaultFontProvider
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
@@ -238,6 +240,34 @@ class DirectBootStartupTest {
         assertSame(credentials, ClipboardContent.categoryPreferences())
         assertEquals("light", device.getString("settings_ui_mode", null))
         assertFalse(device.contains("private_test_value"))
+    }
+
+    @Test fun corruptKeyboardLibraryNeverFallsBackToLegacyProfile() {
+        val base = RuntimeEnvironment.getApplication()
+        shadowOf(base.getSystemService(UserManager::class.java)).setUserUnlocked(true)
+        val context = StorageContext(base, StorageAccess())
+        val config = File(requireNotNull(context.getExternalFilesDir(null)), "config").apply { mkdirs() }
+        val legacy = File(config, "TextKeyboardLayout.stale-profile.json")
+        val legacyJson = """{"default":[[{"type":"AlphabetKey","main":"z","alt":"1"}]]}"""
+        legacy.writeText(legacyJson)
+        val library = File(config, "KeyboardLibrary.json")
+        library.writeText("invalid library")
+        PreferenceManager.getDefaultSharedPreferences(base).edit()
+            .putString("text_keyboard_layout_profile", "stale-profile").commit()
+
+        startApplication(context)
+        assertEquals(config, UserConfigFiles.configDir())
+        AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.setValue("stale-profile")
+        assertNull(KeyboardLibraryStore.activeProjection())
+        assertNull(DefaultConfigProvider.textKeyboardLayoutFile())
+        val builtin = requireNotNull(BuiltinKeyboardLayout.json)
+        assertSame(builtin, DefaultConfigProvider.textKeyboardLayoutJson())
+        TextKeyboard.setPasswordDefaultLayout(true)
+        try {
+            assertEquals("qwertyuiopasdfghjklzxcvbnm", passwordLetterTaps())
+        } finally { TextKeyboard.setPasswordDefaultLayout(false) }
+        assertEquals(legacyJson, legacy.readText())
+        assertEquals("invalid library", library.readText())
     }
 
     @Test fun lockedStartupReadsTheActiveSnapshotWithoutCredentialStorageOrProfilePreferences() {

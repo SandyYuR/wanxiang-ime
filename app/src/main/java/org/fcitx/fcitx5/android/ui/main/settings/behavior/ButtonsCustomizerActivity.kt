@@ -40,7 +40,9 @@ import androidx.activity.result.ActivityResult
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.Theme
@@ -833,8 +835,16 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
 
     private suspend fun availableLayoutTargets(): List<String> = runCatching {
         val dataManager = LayoutDataManager(this)
-        dataManager.loadFromFileAsync(ConfigProviders.provider.textKeyboardLayoutFile())
-        val entryKeys = dataManager.entries.keys.toList()
+        val provider = ConfigProviders.provider
+        val entryKeys = withContext(Dispatchers.IO) {
+            val root = provider.textKeyboardLayoutJson()
+            if (root != null) {
+                dataManager.parseJsonText(root.toString(), fallbackToDefault = false).keys.toList()
+            } else {
+                dataManager.loadFromFileAsync(provider.textKeyboardLayoutFile())
+                dataManager.entries.keys.toList()
+            }
+        }
         val layerAliases = entryKeys.mapNotNull { key ->
             val subMode = key.substringAfter(':', "")
             if (subMode.isNotEmpty() && LayoutJsonUtils.isLayerSubModeLabel(subMode)) {

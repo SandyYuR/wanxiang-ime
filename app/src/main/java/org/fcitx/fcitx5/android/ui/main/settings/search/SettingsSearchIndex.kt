@@ -101,6 +101,7 @@ object SettingsSearchIndex {
     /** 复用同一份面包屑列表，避免每行都建一个新 List。 */
     private val P_ANDROID = listOf(R.string.settings_search_group_android)
     private val P_KEYBOARD = listOf(R.string.settings_search_group_android, R.string.virtual_keyboard)
+    private val P_LAYOUT = P_ANDROID + R.string.keyboard_category_editors
     private val P_THEME = listOf(R.string.settings_search_group_android, R.string.theme)
     private val P_ADVANCED = listOf(R.string.settings_search_group_android, R.string.advanced)
     private val P_DATA = listOf(R.string.settings_search_group_android, R.string.settings_group_data)
@@ -823,7 +824,7 @@ object SettingsSearchIndex {
         ),
 
         SettingsSearchEntry(
-            R.string.keyboard_category_editors, P_KEYBOARD,
+            R.string.keyboard_category_editors, P_ANDROID,
             listOf("editors", "自定义", "键盘布局自定义", "键盘自定义", "增强选项", "工具"),
             route = keyboard(EDITORS)
         ),
@@ -876,29 +877,24 @@ object SettingsSearchIndex {
             preferenceKey = KeyboardFontSettings.preferenceKey("preedit_font")
         ),
         SettingsSearchEntry(
-            R.string.edit_popup_preset, P_KEYBOARD,
+            R.string.edit_popup_preset, P_LAYOUT,
             listOf("popup preset", "弹出字符", "长按候选", "长按字符"),
             activityClass = PopupEditorActivity::class.java
         ),
         SettingsSearchEntry(
-            R.string.edit_text_keyboard_layout, P_KEYBOARD,
-            listOf("layout editor", "键盘定义", "布局编辑", "自定义键盘"),
-            route = keyboard(EDITORS)
-        ),
-        SettingsSearchEntry(
-            R.string.text_keyboard_layout_manage_title, P_KEYBOARD,
-            listOf("layout manager", "布局管理", "布局文件", "profile",
-                "键盘定义配置", "切换配置"),
+            R.string.keyboard_library_title, P_LAYOUT,
+            listOf("layout manager", "layout editor", "布局管理", "布局文件",
+                "键盘定义", "布局编辑", "自定义键盘"),
             route = keyboard(EDITORS),
             preferenceKey = "tool_text_layout_manager"
         ),
         SettingsSearchEntry(
-            R.string.numeric_layout_override_title, P_KEYBOARD,
+            R.string.numeric_layout_override_title, P_LAYOUT,
             listOf("numeric", "数字键盘", "shuzi", "数字布局"),
             route = keyboard(EDITORS)
         ),
         SettingsSearchEntry(
-            R.string.web_editor_bridge_title, P_KEYBOARD,
+            R.string.web_editor_bridge_title, P_LAYOUT,
             listOf("web editor", "在线编辑器", "网页编辑", "浏览器"),
             route = keyboard(EDITORS)
         ),

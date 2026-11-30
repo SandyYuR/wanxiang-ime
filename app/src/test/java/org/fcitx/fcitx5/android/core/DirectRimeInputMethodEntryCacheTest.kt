@@ -14,6 +14,7 @@ class DirectRimeInputMethodEntryCacheTest {
 
         assertSame(first, second)
         assertEquals("fcitx-rime:wanxiang", second.subMode.icon)
+        assertEquals("wanxiang", second.schemaId)
     }
 
     @Test fun everyVisibleChineseOrResourceFieldInvalidatesTheEntry() {
@@ -29,14 +30,15 @@ class DirectRimeInputMethodEntryCacheTest {
         assertEquals("Rime", changedResource.name)
     }
 
-    @Test fun asciiPresentationIgnoresHiddenSchemaButNotModeOrResources() {
+    @Test fun asciiPresentationKeepsExplicitSchemaIdentity() {
         val cache = DirectRimeInputMethodEntryCache()
         val ascii = cache.get(true, "one", "方案一", "万象拼音")
         val hiddenSchemaChanged = cache.get(true, "two", "方案二", "万象拼音")
         val localized = cache.get(true, "two", "方案二", "Rime")
         val chinese = cache.get(false, "two", "方案二", "Rime")
 
-        assertSame(ascii, hiddenSchemaChanged)
+        assertNotSame(ascii, hiddenSchemaChanged)
+        assertEquals("two", hiddenSchemaChanged.schemaId)
         assertNotSame(hiddenSchemaChanged, localized)
         assertNotSame(localized, chinese)
         assertEquals("abc", localized.subMode.label)

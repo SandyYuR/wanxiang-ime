@@ -29,7 +29,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.Theme
-import org.fcitx.fcitx5.android.data.theme.ThemeKits
 import org.fcitx.fcitx5.android.data.theme.ThemeMonet
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemeLibraryNames
@@ -298,10 +297,9 @@ class ThemeThumbnailUi(override val ctx: Context, private val compact: Boolean =
             imageTintList = foregroundTint
             TooltipCompat.setTooltipText(this, contentDescription)
         }
-        // 星标 = 「这套主题不只是配色」：莫奈主题随壁纸动态生成，成套主题自带配套的
-        // 键盘布局。两者角标位置、尺寸、着色完全一致，用户一眼能看出同类。
+        // 星标表示莫奈主题可以随系统动态配色。
         dynamicIcon.apply {
-            isVisible = supportsMonetMapping || ThemeKits.kitOf(theme) != null
+            isVisible = supportsMonetMapping
             imageTintList = ColorStateList.valueOf(theme.altKeyTextColor)
         }
         randomButton.apply {

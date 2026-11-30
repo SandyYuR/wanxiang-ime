@@ -80,6 +80,13 @@ import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.config.ConfigProvider
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
+import org.fcitx.fcitx5.android.input.config.KeyboardLibraryStore
+import org.fcitx.fcitx5.android.input.config.KeyboardLayoutDefinition
+import org.fcitx.fcitx5.android.input.config.KeyboardRole
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarPosition
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
 import org.fcitx.fcitx5.android.input.keyboard.LayoutVariant
@@ -519,6 +526,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         canvasHint.visibility = if (selectedKey == null && !structureVisible) View.VISIBLE else View.GONE
         // Selection must never remove the controls used to switch layout/schema/variant.
         spinnerContainer.visibility = View.VISIBLE
+        addLayoutButton.visibility = if (libraryMode) View.GONE else View.VISIBLE
         subModeOptionsColumn.visibility = View.VISIBLE
         val supportsCompositionPreview = currentLayout != TEXT_EDITOR_LAYOUT_NAME
         if (!supportsCompositionPreview && previewComposing) {
@@ -597,6 +605,10 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     }
 
     private fun currentEditingSubtitle(): String? {
+        libraryLayout?.let {
+            return it.name + " · " + getString(if (editingSplit) R.string.layout_editor_split
+                else R.string.layout_editor_normal)
+        }
         val layout = currentLayout?.takeIf { it.isNotBlank() } ?: return null
         return listOf(
             displayProfile(currentLayoutProfile), LayoutJsonUtils.displayLayoutName(layout),
@@ -664,6 +676,11 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
 
     private val provider: ConfigProvider = ConfigProviders.provider
     private var layoutFile: File? = null
+    private var libraryLayout: KeyboardLayoutDefinition? = null
+    private var libraryBaseline: KeyboardLayoutDefinition? = null
+    private var librarySaving = false
+    private val libraryBlank get() = intent.getBooleanExtra(EXTRA_LIBRARY_BLANK, false)
+    private val libraryMode get() = libraryBlank || intent.hasExtra(EXTRA_LIBRARY_LAYOUT_ID)
     private var currentLayoutProfile: String = UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE
     private val fcitxConnection: FcitxConnection by lazy {
         FcitxDaemon.connect(FCITX_CONNECTION_NAME)
@@ -973,7 +990,13 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             ?: UserConfigFiles.normalizeTextKeyboardLayoutProfile(intent.getStringExtra(EXTRA_INITIAL_PROFILE).orEmpty())
             ?: currentActiveProfile()
         pendingEditorResults.restore(savedInstanceState)
-        layoutFile = UserConfigFiles.textKeyboardLayoutJson(currentLayoutProfile)
+        if (libraryMode) {
+            currentLayoutProfile = savedInstanceState?.getString(STATE_LAYOUT_PROFILE)
+                ?: if (libraryBlank || intent.getBooleanExtra(EXTRA_LIBRARY_COPY, false))
+                    KeyboardLibraryStore.newId()
+                else requireNotNull(intent.getStringExtra(EXTRA_LIBRARY_LAYOUT_ID))
+            layoutFile = null
+        } else layoutFile = UserConfigFiles.textKeyboardLayoutJson(currentLayoutProfile)
         // Synchronous, because onSaveInstanceState may run before loadState() completes.
         savedInstanceState?.let(::captureDraftReference)
 
@@ -982,7 +1005,17 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
 
         // loadState() reads the layout file on IO, so the rest of setup runs after it.
         lifecycleScope.launch {
-            loadState()
+            if (libraryMode) {
+                try {
+                    loadLibraryState(savedInstanceState)
+                } catch (c: kotlinx.coroutines.CancellationException) { throw c }
+                catch (e: Exception) {
+                    android.util.Log.e("LayoutEditor", "Cannot open independent keyboard", e)
+                    showToast(getString(R.string.keyboard_library_error))
+                    finish()
+                    return@launch
+                }
+            } else loadState()
             // Restore an unsaved edit across a configuration change. loadState() has already
             // read the file, so the draft (if any) simply replaces the in-memory entries.
             savedInstanceState?.let { restoreDraftState(it) }
@@ -1000,6 +1033,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             buildSubModeSpinner()
             normalizeEditingSplit()
             buildRows()
+            if (libraryBlank && currentRowsRef.all { it.isEmpty() }) viewTabs.getTabAt(1)?.select()
             updateEditingChrome()
             pendingInlineKeyState?.let { state ->
                 if (state.getString("inline_key_layout") == currentEditingLayoutKey()) {
@@ -1010,6 +1044,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             pendingInlineKeyState = null
             applyPendingEditorResults()
             run { val layoutName = currentLayout ?: return@run; previewManager.updatePreview(layoutName, resolvePreviewLabel(), fcitxConnection) }
+            if (libraryMode) return@launch
             maybePromptSwitchToFcitxIme()
 
             // Show toast to indicate current editing layout
@@ -1087,6 +1122,12 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         outState.putBoolean(STATE_EDITING_SPLIT, editingSplit)
         outState.putBoolean(STATE_PREVIEW_COMPOSING, previewComposing)
         outState.putString(STATE_LAYOUT_PROFILE, currentLayoutProfile)
+        libraryLayout?.let {
+            outState.putString("library_name", it.name)
+            outState.putString("library_role", it.role.name)
+            outState.putString("library_author", it.author)
+            outState.putString("library_alias", it.alias)
+        }
         pendingEditorResults.save(outState)
         if (!stateLoaded) {
             pendingEditorSelection?.let(outState::putAll)
@@ -1249,6 +1290,14 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         menu.add(Menu.NONE, MENU_DELETE_ARRANGEMENT_ID, Menu.NONE, R.string.layout_editor_delete_layout)
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         saveMenuItem?.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+        if (libraryMode) {
+            menu.add(Menu.NONE, MENU_LIBRARY_DETAILS_ID, Menu.NONE, R.string.keyboard_library_details)
+            menu.add(Menu.NONE, MENU_LIBRARY_SAVE_AS_ID, Menu.NONE, R.string.keyboard_library_save_as)
+            menu.add(Menu.NONE, MENU_LAYOUT_HEIGHT_OVERRIDE_ID, Menu.NONE, R.string.text_keyboard_layout_layout_height_override)
+            menu.add(Menu.NONE, MENU_LAYOUT_AUX_BAR_ID, Menu.NONE, R.string.text_keyboard_layout_aux_bar)
+            updateSaveButtonState()
+            return true
+        }
         menu.add(Menu.NONE, MENU_LAYOUT_FILE_SWITCH_ID, Menu.NONE, getString(R.string.text_keyboard_layout_file_switch))
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         menu.add(Menu.NONE, MENU_LAYOUT_FILE_CREATE_ID, Menu.NONE, getString(R.string.text_keyboard_layout_file_create))
@@ -1287,6 +1336,8 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             lifecycleScope.launch { saveLayout() }
             true
         }
+        MENU_LIBRARY_DETAILS_ID -> { editLibraryDetails(); true }
+        MENU_LIBRARY_SAVE_AS_ID -> { showLibrarySaveAs(); true }
         MENU_LAYOUT_FILE_SWITCH_ID -> {
             if (hasChanges()) {
                 confirmSwitchLayoutFile()
@@ -1370,6 +1421,137 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         dialog.show()
     }
 
+    /** Adapt a single resource to the existing mature row editor, without changing
+     * the selected runtime layout or the user's old layout files. */
+    private suspend fun loadLibraryState(state: Bundle?) {
+        val id = currentLayoutProfile
+        val (source, baseline) = withContext(Dispatchers.IO) {
+            val catalog = KeyboardLibraryStore.read()
+            val existing = catalog.layouts[id]
+            val definition = existing ?: if (libraryBlank) {
+                KeyboardLayoutDefinition(id, getString(R.string.keyboard_library_new_layout),
+                    KeyboardRole.CHINESE, JsonArray(emptyList()))
+            } else {
+                val sourceId = requireNotNull(intent.getStringExtra(EXTRA_LIBRARY_LAYOUT_ID))
+                val template = requireNotNull(catalog.layouts[sourceId])
+                template.copy(id = id, name = template.name + " · " + getString(R.string.keyboard_library_copy))
+            }
+            if (libraryBlank && existing == null) {
+                entries.clear()
+                entries["default"] = mutableListOf()
+            } else {
+                val scratch = File.createTempFile("keyboard-edit-", ".json", cacheDir)
+                try {
+                    scratch.writeText(JsonObject(mapOf("default" to definition.content)).toString())
+                    dataManager.loadFromFile(scratch, standalone = true)
+                    check(dataManager.lastLoadWarning == null && entries.containsKey("default"))
+                } finally { scratch.delete() }
+            }
+            definition to existing
+        }
+        libraryBaseline = baseline
+        libraryLayout = source.copy(
+            name = state?.getString("library_name") ?: source.name,
+            role = state?.getString("library_role")?.let(KeyboardRole::valueOf) ?: source.role,
+            author = state?.getString("library_author") ?: source.author,
+            alias = state?.getString("library_alias") ?: source.alias
+        )
+        allImesFromJson = emptyArray()
+        currentLayout = "default"
+        previewSubModeLabel = null
+        lastEditingTarget = "default:default"
+        originalEntries = dataManager.normalizedEntries()
+        updateToolbarSubtitle()
+    }
+
+    private fun editLibraryDetails() {
+        val layout = libraryLayout ?: return
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+        }
+        fun field(label: Int, value: String): EditText {
+            panel.addView(TextView(this).apply { setText(label); textSize = 13f })
+            return EditText(this).apply { setSingleLine(); setText(value); panel.addView(this) }
+        }
+        val name = field(R.string.keyboard_library_name, layout.name)
+        val roles = KeyboardRole.entries
+        val role = android.widget.Spinner(this).apply {
+            adapter = ArrayAdapter(this@TextKeyboardLayoutEditorActivity,
+                android.R.layout.simple_spinner_dropdown_item, roles.map { getString(when (it) {
+                    KeyboardRole.CHINESE -> R.string.keyboard_library_role_chinese
+                    KeyboardRole.ENGLISH -> R.string.keyboard_library_role_english
+                    KeyboardRole.NUMBER -> R.string.keyboard_library_role_number
+                    KeyboardRole.FUNCTION -> R.string.keyboard_library_role_function
+                }) })
+            setSelection(roles.indexOf(layout.role))
+        }
+        panel.addView(role)
+        val author = field(R.string.keyboard_library_author, layout.author)
+        val alias = field(R.string.keyboard_library_alias, layout.alias)
+        MaterialAlertDialogBuilder(this).setTitle(R.string.keyboard_library_details)
+            .setView(panel).setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val title = name.text.toString().trim()
+                if (title.isBlank()) return@setPositiveButton
+                libraryLayout = layout.copy(name = title, role = roles[role.selectedItemPosition],
+                    author = author.text.toString().trim(), alias = alias.text.toString().trim())
+                updateSaveButtonState()
+            }.show()
+    }
+
+    private fun showLibrarySaveAs() {
+        val layout = libraryLayout ?: return
+        val input = EditText(this).apply { setSingleLine(); setText(layout.name) }
+        MaterialAlertDialogBuilder(this).setTitle(R.string.keyboard_library_save_as)
+            .setView(input).setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) lifecycleScope.launch {
+                    saveLibraryLayout(name)
+                }
+            }.show()
+    }
+
+    private suspend fun saveLibraryLayout(copyName: String? = null): Boolean {
+        val layout = libraryLayout ?: return false
+        if (librarySaving || !stateLoaded || !finishInlineEdit()) return false
+        val errors = dataManager.validateEntries()
+        if (errors.isNotEmpty()) {
+            MaterialAlertDialogBuilder(this).setTitle(R.string.text_keyboard_layout_validation_error)
+                .setMessage(errors.joinToString("\n")).setPositiveButton(android.R.string.ok, null).show()
+            return false
+        }
+        librarySaving = true
+        updateSaveButtonState()
+        try {
+            val snapshot = dataManager.captureSaveSnapshot()
+            val content = Json.parseToJsonElement(snapshot.exportCurrentJsonString())
+                .jsonObject.getValue("default")
+            val saved = layout.copy(
+                id = if (copyName == null) layout.id else KeyboardLibraryStore.newId(),
+                name = copyName ?: layout.name, content = content)
+            withContext(Dispatchers.IO) { KeyboardLibraryStore.saveLayout(saved) }
+            if (copyName == null) {
+                dataManager.acceptLibrarySave(snapshot)
+                libraryBaseline = saved
+                // Preserve any later metadata changes made during the write.
+                libraryLayout = libraryLayout?.copy(content = content)
+                if (!hasChanges()) discardPendingDraft()
+            }
+            showToast(getString(R.string.layout_editor_saved))
+            return true
+        } catch (c: kotlinx.coroutines.CancellationException) { throw c }
+        catch (e: Exception) {
+            android.util.Log.e("LayoutEditor", "Cannot save independent keyboard", e)
+            showToast(getString(R.string.keyboard_library_error))
+            return false
+        } finally {
+            librarySaving = false
+            updateSaveButtonState()
+        }
+    }
+
     /** Suspend because the file read/parse happens on IO (see D7). */
     private suspend fun loadState() {
         val file = layoutFile
@@ -1449,6 +1631,13 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
 
     private fun buildSpinner() {
         spinnerContainer.removeAllViews()
+        if (libraryMode) {
+            spinnerContainer.addView(EditorUi.button(this, R.string.keyboard_library_details) {
+                if (finishInlineEdit()) editLibraryDetails()
+            })
+            spinnerContainer.visibility = View.VISIBLE
+            return
+        }
         // Build display list showing both uniqueName and displayName
         val displayItems = mutableListOf<String>()
         val layoutNameMap = mutableMapOf<String, String>() // display -> actual key
@@ -1561,6 +1750,10 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     }
 
     private fun buildSubModeSpinner(forceResetSelection: Boolean = false) {
+        if (libraryMode) {
+            hideSubModeSpinner()
+            return
+        }
         val layoutName = currentLayout ?: return
         // A manager can target an existing layer that is not an installed input schema.
         // Include the explicit selection without inventing or renaming any storage keys.
@@ -2141,7 +2334,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         val rows = entries[key]
 
         // If rows is null or empty, recover by finding a valid layout
-        if (rows == null || rows.isEmpty()) {
+        if (rows == null || (rows.isEmpty() && !libraryMode)) {
             val validLayout = entries.keys.firstOrNull { !it.contains(':') }
             if (validLayout != null) {
                 currentLayout = validLayout
@@ -2917,6 +3110,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     /** Suspend because validation, backup, serialization and the write happen on IO (see D7). */
     private suspend fun saveLayout(): Boolean {
         if (!finishInlineEdit()) return false
+        if (libraryMode) return saveLibraryLayout()
         val file = layoutFile ?: run {
             showToast(getString(R.string.cannot_resolve_text_keyboard_layout))
             return false
@@ -2974,6 +3168,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     }
 
     private fun syncEditingTargetFromSpinnerSelection() {
+        if (libraryMode) return
         val selectedLayout = (layoutSpinner.selectedItem as? String)
             ?.let { layoutSpinnerNameMap[it] }
             ?.takeIf { entries.containsKey(it) }
@@ -3988,7 +4183,8 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.textSize = DIALOG_CONTENT_TEXT_SIZE_SP
     }
 
-    private fun hasChanges(): Boolean = dataManager.hasChanges()
+    private fun hasChanges(): Boolean = dataManager.hasChanges() ||
+        (libraryMode && libraryLayout != null && libraryLayout != libraryBaseline)
 
     private fun editTarget() = LayoutEditTarget(currentLayout, previewSubModeLabel, editingSplit)
 
@@ -4019,7 +4215,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             historyModel.draftJson.clear()
         }
         saveMenuItem?.apply {
-            isEnabled = dirty
+            isEnabled = dirty && !librarySaving
             title = getString(R.string.layout_editor_save)
         }
         saveStatus.setText(if (dirty) R.string.layout_editor_dirty else R.string.layout_editor_saved)
@@ -4331,6 +4527,11 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     }
 
     companion object {
+        const val EXTRA_LIBRARY_LAYOUT_ID = "keyboard_library_layout_id"
+        const val EXTRA_LIBRARY_COPY = "keyboard_library_copy"
+        const val EXTRA_LIBRARY_BLANK = "keyboard_library_blank"
+        private const val MENU_LIBRARY_DETAILS_ID = 3013
+        private const val MENU_LIBRARY_SAVE_AS_ID = 3014
         const val EXTRA_INITIAL_PROFILE = "text_keyboard_layout_initial_profile"
         const val EXTRA_MANAGER_ACTION = "text_keyboard_layout_manager_action"
         const val ACTION_CREATE_PROFILE = "create_profile"

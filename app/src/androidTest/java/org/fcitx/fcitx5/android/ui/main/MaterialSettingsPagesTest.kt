@@ -584,12 +584,17 @@ class MaterialSettingsPagesTest {
                 assertTrue(descendants(activity.window.decorView).any { it is TextInputLayout })
                 assertTrue(materialShape(activity.window.decorView.background))
             }
-            page(org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.TextKeyboardLayoutProfilePickerActivity::class.java) {
-                assertTrue(it is SettingsUiActivity)
-                assertEquals(dark, SettingsUiPreferences.isDark(it))
-                assertTrue(WindowInspector.getGlobalWindowViews().any { root ->
-                    root !== it.window.decorView && materialShape(root.background)
-                })
+            page(org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutProfileManagerActivity::class.java,
+                ready = { activity ->
+                    descendants(activity.window.decorView).any { view ->
+                        view is MaterialButton && view.text == activity.getString(R.string.keyboard_library_new_layout)
+                    }
+                }
+            ) { activity ->
+                assertTrue(activity is SettingsUiActivity)
+                assertEquals(dark, SettingsUiPreferences.isDark(activity))
+                assertTrue(descendants(activity.window.decorView).any { it is MaterialToolbar })
+                assertTrue(descendants(activity.window.decorView).any { it is MaterialButton })
             }
             page(UpdateMirrorListActivity::class.java) { activity ->
                 themedToolbar(activity, dark)

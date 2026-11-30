@@ -139,6 +139,13 @@ class KeyboardPreviewManager(
         val rows = entries[effectiveLayoutKey]
             ?: if (layoutName == TEXT_EDITOR_LAYOUT_NAME) emptyList() else return
 
+        // An empty draft must not render the runtime fallback keyboard.
+        if (rows.all { it.isEmpty() }) {
+            clear()
+            previewContainer.removeAllViews()
+            return
+        }
+
         val theme = ThemeManager.activeTheme
         val keyBorder = ThemeManager.prefs.keyBorder.getValue()
         val dimensions = KeyboardPreviewDimensions.fromSettings(

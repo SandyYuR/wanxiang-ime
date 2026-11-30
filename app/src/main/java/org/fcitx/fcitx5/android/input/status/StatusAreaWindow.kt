@@ -10,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.Action
+import org.fcitx.fcitx5.android.core.DirectRimeStatusMenu
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -215,7 +216,14 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
                                     add(
                                         ThemedPopupMenu.Item.Action(
                                             label = action.shortText,
-                                            onClick = { activateAction(action) },
+                                            onClick = {
+                                                if (entry.action.id == DirectRimeStatusMenu.ROOT_ID) {
+                                                    popupMenu?.dismiss()
+                                                    if (windowManager.isAttached(this@StatusAreaWindow))
+                                                        windowManager.attachWindow(KeyboardWindow)
+                                                }
+                                                activateAction(action)
+                                            },
                                         )
                                     )
                                 }

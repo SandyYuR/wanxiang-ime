@@ -827,7 +827,8 @@
             "macro": [
               {
                 "type": "text",
-                "text": "、", "directText": "\\"
+                "text": "、",
+                "directText": "\\"
               }
             ]
           },
@@ -2022,7 +2023,528 @@
           "textColorMonet": "theme:role.return.accentKeyTextColor"
         }
       ]
-    ]
+    ],
+    "wanxiang_14key": {
+      "__meta__": {
+        "keyboard_height_percent": 28,
+        "keyboard_height_percent_landscape": 28
+      },
+      "default": [
+        [
+          {
+            "type": "NumPadKey",
+            "label": "1",
+            "sym": "KP_1"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "2",
+            "sym": "KP_2"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "3",
+            "sym": "KP_3"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "4",
+            "sym": "KP_4"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "5",
+            "sym": "KP_5"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "6",
+            "sym": "KP_6"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "7",
+            "sym": "KP_7"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "8",
+            "sym": "KP_8"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "9",
+            "sym": "KP_9"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "0",
+            "sym": "KP_0"
+          }
+        ],
+        [
+          {
+            "type": "AlphabetKey",
+            "main": "Q",
+            "alt": "`",
+            "displayText": "Q W",
+            "weight": 0.2,
+            "rowHeightPercent": 21.1
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "E",
+            "alt": "/",
+            "displayText": "E R",
+            "weight": 0.2
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "T",
+            "alt": "-",
+            "displayText": "T Y",
+            "weight": 0.2
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "U",
+            "alt": "=",
+            "displayText": "U I",
+            "weight": 0.2
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "O",
+            "alt": "'",
+            "displayText": "O P",
+            "weight": 0.2
+          }
+        ],
+        [
+          {
+            "type": "AlphabetKey",
+            "main": "A",
+            "alt": "\\",
+            "displayText": "A S",
+            "weight": 0.2,
+            "rowHeightPercent": 21.1
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "D",
+            "alt": ":",
+            "displayText": "D F",
+            "weight": 0.2
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "G",
+            "alt": "+",
+            "displayText": "G H",
+            "weight": 0.2
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "J",
+            "alt": "`",
+            "displayText": "J K",
+            "weight": 0.2
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "L",
+            "alt": "/",
+            "displayText": "L",
+            "weight": 0.2
+          }
+        ],
+        [
+          {
+            "type": "CapsKey",
+            "weight": 0.15,
+            "rowHeightPercent": 21.1
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "Z",
+            "alt": "'",
+            "displayText": "Z X",
+            "weight": 0.175
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "C",
+            "alt": "\"",
+            "displayText": "C V",
+            "weight": 0.175
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "B",
+            "alt": "?",
+            "displayText": "B N",
+            "weight": 0.175
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "M",
+            "alt": "\\",
+            "displayText": "M",
+            "weight": 0.175
+          },
+          {
+            "type": "BackspaceKey",
+            "weight": 0.15
+          }
+        ],
+        [
+          {
+            "type": "LayoutSwitchKey",
+            "label": "?123",
+            "subLabel": "Number",
+            "weight": 0.15,
+            "rowHeightPercent": 21.1,
+            "textColorMonet": "theme:accentKeyTextColor",
+            "backgroundColorMonet": "theme:accentKeyBackgroundColor"
+          },
+          {
+            "type": "CommaKey",
+            "weight": 0.12,
+            "composeOverride": {
+              "label": "2",
+              "type": "NumPadKey",
+              "sym": 65458,
+              "independentColor": false
+            }
+          },
+          {
+            "type": "LanguageKey",
+            "weight": 0.12,
+            "composeOverride": {
+              "tap": {
+                "macro": [
+                  {
+                    "type": "tap",
+                    "keys": [
+                      {
+                        "fcitx": "Escape"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "label": "⎋",
+              "type": "MacroKey",
+              "independentColor": false
+            },
+            "backgroundColorMonet": "theme:altKeyBackgroundColor"
+          },
+          {
+            "type": "SpaceKey",
+            "weight": 0
+          },
+          {
+            "type": "SymbolKey",
+            "label": "。",
+            "swipeDownLabel": "/",
+            "weight": 0.12,
+            "swipeDown": {
+              "macro": [
+                {
+                  "type": "tap",
+                  "keys": [
+                    {
+                      "fcitx": "slash"
+                    }
+                  ]
+                }
+              ]
+            },
+            "composeOverride": {
+              "label": "3",
+              "type": "NumPadKey",
+              "sym": 65459,
+              "independentColor": true
+            }
+          },
+          {
+            "type": "ReturnKey",
+            "weight": 0.15
+          }
+        ]
+      ]
+    },
+    "wanxiang_17key": {
+      "__meta__": {
+        "keyboard_height_percent": 28,
+        "keyboard_height_percent_landscape": 28
+      },
+      "default": [
+        [
+          {
+            "type": "NumPadKey",
+            "label": "1",
+            "sym": "KP_1"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "2",
+            "sym": "KP_2"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "3",
+            "sym": "KP_3"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "4",
+            "sym": "KP_4"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "5",
+            "sym": "KP_5"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "6",
+            "sym": "KP_6"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "7",
+            "sym": "KP_7"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "8",
+            "sym": "KP_8"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "9",
+            "sym": "KP_9"
+          },
+          {
+            "type": "NumPadKey",
+            "label": "0",
+            "sym": "KP_0"
+          }
+        ],
+        [
+          {
+            "type": "AlphabetKey",
+            "main": "Q",
+            "alt": "`",
+            "displayText": "Q",
+            "weight": 0.25,
+            "rowHeightPercent": 21.1
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "W",
+            "alt": "/",
+            "displayText": "Z",
+            "weight": 0.25
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "T",
+            "alt": "-",
+            "displayText": "T",
+            "weight": 0.25
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "Y",
+            "alt": "=",
+            "displayText": "Y",
+            "weight": 0.25
+          }
+        ],
+        [
+          {
+            "type": "AlphabetKey",
+            "main": "S",
+            "alt": "\\",
+            "displayText": "SH",
+            "weight": 0.14285714,
+            "rowHeightPercent": 21.1
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "D",
+            "alt": ":",
+            "displayText": "D",
+            "weight": 0.14285714
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "F",
+            "alt": "+",
+            "displayText": "F C",
+            "weight": 0.14285714
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "G",
+            "alt": "`",
+            "displayText": "G",
+            "weight": 0.14285714
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "H",
+            "alt": "/",
+            "displayText": "H P",
+            "weight": 0.14285714
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "J",
+            "alt": "-",
+            "displayText": "J K",
+            "weight": 0.14285714
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "L",
+            "alt": "=",
+            "displayText": "L",
+            "weight": 0.14285714
+          }
+        ],
+        [
+          {
+            "type": "CapsKey",
+            "weight": 0.15,
+            "rowHeightPercent": 21.1
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "Z",
+            "alt": "'",
+            "displayText": "ZH",
+            "weight": 0.11666667
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "X",
+            "alt": "\"",
+            "displayText": "X",
+            "weight": 0.11666667
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "C",
+            "alt": "?",
+            "displayText": "CH",
+            "weight": 0.11666667
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "B",
+            "alt": "\\",
+            "displayText": "B",
+            "weight": 0.11666667
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "N",
+            "alt": ":",
+            "displayText": "N R",
+            "weight": 0.11666667
+          },
+          {
+            "type": "AlphabetKey",
+            "main": "M",
+            "alt": "+",
+            "displayText": "M S",
+            "weight": 0.11666667
+          },
+          {
+            "type": "BackspaceKey",
+            "weight": 0.15
+          }
+        ],
+        [
+          {
+            "type": "LayoutSwitchKey",
+            "label": "?123",
+            "subLabel": "Number",
+            "weight": 0.15,
+            "rowHeightPercent": 21.1,
+            "textColorMonet": "theme:accentKeyTextColor",
+            "backgroundColorMonet": "theme:accentKeyBackgroundColor"
+          },
+          {
+            "type": "CommaKey",
+            "weight": 0.12,
+            "composeOverride": {
+              "label": "2",
+              "type": "NumPadKey",
+              "sym": 65458,
+              "independentColor": false
+            }
+          },
+          {
+            "type": "LanguageKey",
+            "weight": 0.12,
+            "composeOverride": {
+              "tap": {
+                "macro": [
+                  {
+                    "type": "tap",
+                    "keys": [
+                      {
+                        "fcitx": "Escape"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "label": "⎋",
+              "type": "MacroKey",
+              "independentColor": false
+            },
+            "backgroundColorMonet": "theme:altKeyBackgroundColor"
+          },
+          {
+            "type": "SpaceKey",
+            "weight": 0
+          },
+          {
+            "type": "SymbolKey",
+            "label": "。",
+            "swipeDownLabel": "/",
+            "weight": 0.12,
+            "swipeDown": {
+              "macro": [
+                {
+                  "type": "tap",
+                  "keys": [
+                    {
+                      "fcitx": "slash"
+                    }
+                  ]
+                }
+              ]
+            },
+            "composeOverride": {
+              "label": "3",
+              "type": "NumPadKey",
+              "sym": 65459,
+              "independentColor": true
+            }
+          },
+          {
+            "type": "ReturnKey",
+            "weight": 0.15
+          }
+        ]
+      ]
+    }
   },
   "text_editor": [
     [

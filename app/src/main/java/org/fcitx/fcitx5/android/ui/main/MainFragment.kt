@@ -31,6 +31,7 @@ import androidx.preference.PreferenceViewHolder
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchEntry
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchIndex
@@ -242,7 +243,7 @@ class MainFragment : PaddingPreferenceFragment() {
                     SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT),
                     R.string.settings_group_input_summary
                 )
-                // 键盘直接复用既有的「虚拟键盘」页——那边已是五个子分组的列表，
+                // 键盘直接复用既有的「虚拟键盘」页——那边已有独立的设置列表，
                 // 再套一层分组页只会多一次点击、多一个重复入口。
                 addDestinationPreference(
                     R.string.theme,
@@ -255,6 +256,12 @@ class MainFragment : PaddingPreferenceFragment() {
                     R.drawable.ic_baseline_keyboard_24,
                     SettingsRoute.VirtualKeyboard,
                     R.string.settings_group_keyboard_summary
+                )
+                addDestinationPreference(
+                    R.string.keyboard_category_editors,
+                    R.drawable.ic_baseline_edit_24,
+                    SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_EDITORS),
+                    R.string.settings_group_keyboard_layout_summary
                 )
                 addDestinationPreference(
                     R.string.settings_group_convenience,

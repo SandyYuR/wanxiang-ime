@@ -34,7 +34,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.CustomThemeSerializer
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeFilesManager
@@ -43,6 +42,7 @@ import org.fcitx.fcitx5.android.data.theme.IconTheme
 import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeQrTransferCodec
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
+import org.fcitx.fcitx5.android.input.config.KeyboardLibraryStore
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManager
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.share.JsonFileQrShareManager
@@ -88,10 +88,8 @@ class ShareReceiveManager(
         data class ThemeJson(val decoded: ThemeQrTransferCodec.DecodedTheme) : DetectionResult
         data class ThemeZip(val zipFile: File, val decodedTheme: Theme.Custom) : DetectionResult
         data class LayoutJson(
-            val parsed: Map<String, List<List<Map<String, Any?>>>>,
-            val profile: String?,
-            val heightOverrides: Map<String, Int>,
-            val heightOverridesLandscape: Map<String, Int>
+            val root: JsonObject,
+            val sourceName: String?
         ) : DetectionResult
         data class PopupJson(val parsed: Map<String, List<String>>) : DetectionResult
         data class IconThemeJson(val theme: IconTheme) : DetectionResult
@@ -302,39 +300,17 @@ class ShareReceiveManager(
     private suspend fun importLayoutDetection(detection: DetectionResult) {
         val layout = detection as? DetectionResult.LayoutJson
             ?: error(activity.getString(R.string.share_receive_target_not_supported))
-        val targetProfile = layout.profile
-            ?: AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.getValue()
-        val normalizedProfile = UserConfigFiles.normalizeTextKeyboardLayoutProfile(targetProfile)
-            ?: UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE
-        val targetFile = UserConfigFiles.textKeyboardLayoutJson(normalizedProfile)
-            ?: error(activity.getString(R.string.cannot_resolve_text_keyboard_layout))
-        val label = normalizedProfile.ifBlank { UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE }
-        val confirmed = confirmImportOverwrite(activity.getString(R.string.share_receive_layout_overwrite_message, label))
+        val label = layout.sourceName ?: activity.getString(R.string.keyboard_library_title)
+        val confirmed = confirmImportOverwrite(activity.getString(R.string.share_receive_library_import_message, label))
         if (!confirmed) return
-        val dataManager = LayoutDataManager(activity)
-        layout.parsed.toSortedMap().forEach { (key, value) ->
-            dataManager.entries[key] = value.map { row ->
-                row.map { cell -> cell.toMutableMap() }.toMutableList()
-            }.toMutableList()
+        withContext(Dispatchers.IO) {
+            KeyboardLibraryStore.importShared(label, layout.root)
         }
-        dataManager.layoutHeightPercentOverrides.clear()
-        dataManager.layoutHeightPercentOverrides.putAll(layout.heightOverrides)
-        dataManager.layoutHeightPercentOverridesLandscape.clear()
-        dataManager.layoutHeightPercentOverridesLandscape.putAll(layout.heightOverridesLandscape)
-        val saved = withContext(Dispatchers.IO) { dataManager.saveToFile(targetFile) }
-        check(saved) { activity.getString(R.string.text_keyboard_layout_save_failed) }
-        ConfigProviders.ensureWatching()
-        val currentProfile = AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.getValue()
-        val action = if (currentProfile == normalizedProfile) {
-            {
-                activity.startActivity(
-                    Intent(activity, org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutEditorActivity::class.java)
-                )
-            }
-        } else {
-            null
+        showMessage(activity.getString(R.string.share_receive_library_imported, label)) {
+            activity.startActivity(
+                Intent(activity, org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutProfileManagerActivity::class.java)
+            )
         }
-        showMessage(activity.getString(R.string.share_receive_layout_imported, label), action)
     }
 
     private fun importMultipleFiles(uris: List<Uri>) {
@@ -652,11 +628,22 @@ class ShareReceiveManager(
         val dataManager = LayoutDataManager(activity)
         val parsed = dataManager.parseJsonText(content.jsonText, "share-import", fallbackToDefault = false)
         check(parsed.isNotEmpty()) { activity.getString(R.string.share_receive_target_not_supported) }
+        parsed.forEach { (key, rows) ->
+            dataManager.entries[key] = rows.map { row ->
+                row.map { cell -> cell.toMutableMap() }.toMutableList()
+            }.toMutableList()
+        }
+        dataManager.layoutHeightPercentOverrides.putAll(dataManager.latestParsedLayoutHeightPercentOverrides())
+        dataManager.layoutHeightPercentOverridesLandscape.putAll(dataManager.latestParsedLayoutHeightPercentOverridesLandscape())
+        dataManager.layoutAuxBarConfigs.putAll(dataManager.latestParsedLayoutAuxBarConfigs())
+        dataManager.latestParsedLayoutAuxBarKeys().forEach { (key, keys) ->
+            dataManager.setLayoutAuxBarKeys(key, keys)
+        }
+        val errors = dataManager.validateEntries()
+        check(errors.isEmpty()) { errors.joinToString("\n") }
         return DetectionResult.LayoutJson(
-            parsed = parsed,
-            profile = profile,
-            heightOverrides = dataManager.latestParsedLayoutHeightPercentOverrides(),
-            heightOverridesLandscape = dataManager.latestParsedLayoutHeightPercentOverridesLandscape()
+            root = json.parseToJsonElement(dataManager.exportCurrentJsonString()).jsonObject,
+            sourceName = profile
         )
     }
 

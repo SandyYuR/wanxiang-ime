@@ -1,287 +1,200 @@
-/*
- * SPDX-License-Identifier: LGPL-2.1-or-later
- * SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
- */
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
-import org.fcitx.fcitx5.android.ui.common.SettingsChoiceDialogBuilder
-import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
-
 import android.content.Intent
-import android.graphics.Typeface
 import android.os.Bundle
-import android.view.View
-import android.view.ViewGroup
-import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import org.fcitx.fcitx5.android.ui.common.SettingsUiActivity
-import com.google.android.material.appbar.MaterialToolbar as Toolbar
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
+import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonObject
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.input.config.ConfigProviders
-import org.fcitx.fcitx5.android.input.config.UserConfigFiles
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManager
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
+import org.fcitx.fcitx5.android.input.config.*
+import org.fcitx.fcitx5.android.ui.common.SettingsUiActivity
+import org.fcitx.fcitx5.android.ui.common.showSettingsChoices
 import splitties.dimensions.dp
-import org.fcitx.fcitx5.android.utils.settingsColor
+import timber.log.Timber
 
-/**
- * Hierarchy and section styling adapted from boomker/fcitx5-android@1d85a0d5.
- * Browsing only reads files: no migration, preset resets, profile metadata or ordering prefs.
- * File operations delegate to the existing editor and its validation/confirmation flows.
- */
+/** The library manages resources; the editor never applies them implicitly. */
 class TextKeyboardLayoutProfileManagerActivity : SettingsUiActivity() {
-    private data class Profile(val name: String, val keys: List<String>, val failed: Boolean, val builtin: Boolean)
-    private val expanded = mutableSetOf<String>()
-    private var profiles = emptyList<Profile>()
-    private var selected = UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE
-    private var reloadJob: Job? = null
     private lateinit var list: LinearLayout
-    private lateinit var summary: TextView
+    private var catalog: KeyboardLayoutCatalog? = null
+    private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        selected = savedInstanceState?.getString("selected") ?: activeProfile()
-        expanded.addAll(savedInstanceState?.getStringArrayList("expanded") ?: listOf(activeProfile()))
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val toolbar = Toolbar(this).apply {
-            setBackgroundColor(settingsColor(com.google.android.material.R.attr.colorSurface))
-            setTitleTextColor(settingsColor(android.R.attr.textColorPrimary))
-            elevation = 0f
-        }
-        root.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
+        val toolbar = MaterialToolbar(this)
+        root.addView(toolbar)
         setContentView(root)
         setSupportActionBar(toolbar)
-        supportActionBar?.setTitle(R.string.text_keyboard_layout_manage_title)
+        supportActionBar?.setTitle(R.string.keyboard_library_title)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        val header = horizontal().apply { setPadding(dp(16), dp(8), dp(8), dp(8)) }
-        summary = label("", 14f)
-        header.addView(summary, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(icon(R.drawable.ic_baseline_swap_horiz_24,
-            R.string.text_keyboard_layout_file_switch) {
-            showSwitchProfileDialog()
-        })
-        header.addView(icon(R.drawable.ic_baseline_edit_24, R.string.text_keyboard_layout_file_rename) {
-            openEditor(action = TextKeyboardLayoutEditorActivity.ACTION_RENAME_PROFILE)
-        })
-        header.addView(icon(R.drawable.ic_baseline_delete_24, R.string.text_keyboard_layout_file_delete) {
-            openEditor(action = TextKeyboardLayoutEditorActivity.ACTION_DELETE_PROFILE)
-        })
-        root.addView(header)
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(16))
         }
-        root.addView(ScrollView(this).apply {
-            isFillViewport = true
-            addView(list, ViewGroup.LayoutParams(-1, -2))
-        }, LinearLayout.LayoutParams(-1, 0, 1f))
-        val bottom = horizontal().apply {
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setBackgroundColor(settingsColor(android.R.attr.colorBackgroundFloating))
-        }
-        listOf(
-            Triple(R.drawable.ic_baseline_plus_24, R.string.text_keyboard_layout_file_create, TextKeyboardLayoutEditorActivity.ACTION_CREATE_PROFILE),
-            Triple(R.drawable.ic_baseline_arrow_downward_24, R.string.text_keyboard_layout_qr_import_scan, TextKeyboardLayoutEditorActivity.ACTION_IMPORT_PROFILE),
-            Triple(R.drawable.ic_baseline_share_24, R.string.text_keyboard_layout_qr_export, TextKeyboardLayoutEditorActivity.ACTION_SHARE_PROFILE)
-        ).forEach { (image, title, action) ->
-            bottom.addView(icon(image, title) { openEditor(action = action) }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        }
-        root.addView(bottom, LinearLayout.LayoutParams(-1, -2))
+        root.addView(ScrollView(this).apply { addView(list) },
+            LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
     override fun onSupportNavigateUp(): Boolean { finish(); return true }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString("selected", selected)
-        outState.putStringArrayList("expanded", ArrayList(expanded))
-    }
-
     override fun onResume() {
         super.onResume()
-        reloadJob?.cancel()
-        reloadJob = lifecycleScope.launch {
-            profiles = withContext(Dispatchers.IO) {
-                (UserConfigFiles.listTextKeyboardLayoutProfiles() + activeProfile()).distinct()
-                    .sortedWith(compareBy({ it != UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE }, { it }))
-                    .map { name ->
-                        val file = UserConfigFiles.textKeyboardLayoutJson(name)
-                        val builtin = file != null && !file.exists()
-                        val keys = if (builtin) LayoutDataManager(this@TextKeyboardLayoutProfileManagerActivity)
-                            .loadDefaultPreset().keys.toList() else runCatching {
-                            LayoutDataManager(this@TextKeyboardLayoutProfileManagerActivity)
-                                .parseJsonText(file!!.readText(), file.name, fallbackToDefault = false).keys.toList()
-                        }.getOrDefault(emptyList())
-                        Profile(name, keys, keys.isEmpty(), builtin)
-                    }
+        reload()
+    }
+
+    private fun reload() = work { KeyboardLibraryStore.read() }
+
+    private fun work(operation: () -> KeyboardLayoutCatalog) {
+        if (busy) return
+        busy = true
+        list.isEnabled = false
+        lifecycleScope.launch {
+            try {
+                catalog = withContext(Dispatchers.IO) { operation() }
+            } catch (c: CancellationException) { throw c }
+            catch (e: Exception) {
+                Timber.e(e, "Keyboard library operation failed")
+                toast(R.string.keyboard_library_error)
+            } finally {
+                busy = false
+                list.isEnabled = true
+                if (!isDestroyed) render()
             }
-            if (profiles.none { it.name == selected }) selected = activeProfile()
-            render()
         }
     }
 
-    private fun activeProfile(): String = UserConfigFiles.normalizeTextKeyboardLayoutProfile(
-        AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.getValue()
-    ) ?: UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE
+    private fun toast(id: Int) = Toast.makeText(this, id, Toast.LENGTH_SHORT).show()
 
-    private fun display(name: String): String = if (name == UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE)
-        getString(R.string.default_) else name
-
-    private fun showSwitchProfileDialog() {
-        val current = activeProfile()
-        val profiles = (UserConfigFiles.listTextKeyboardLayoutProfiles() + current).distinct()
-            .sortedWith(compareBy(
-                { it != UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE }, { it }
-            ))
-        val labels = profiles.map { display(it) }.toTypedArray()
-        val checked = profiles.indexOf(current).coerceAtLeast(0)
-        SettingsChoiceDialogBuilder(this)
-            .setTitle(R.string.text_keyboard_layout_file_select_title)
-            .setSettingsChoices(labels, checked) { dialog, which ->
-                val target = profiles.getOrNull(which) ?: return@setSettingsChoices
-                AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.setValue(target)
-                ConfigProviders.provider = ConfigProviders.provider
-                selected = target
-                render()
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+    private fun button(title: String, action: () -> Unit) = MaterialButton(this, null,
+        com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        text = title
+        isAllCaps = false
+        setOnClickListener { if (!busy) action() }
     }
 
     private fun render() {
-        summary.text = getString(R.string.text_keyboard_layout_manage_active, display(activeProfile()))
         list.removeAllViews()
-        profiles.forEach { profile ->
-            val isCollapsed = profile.name !in expanded
-            val group = LinearLayout(this).apply {
+        val data = catalog ?: return
+        list.addView(button(getString(R.string.keyboard_library_new_layout)) { chooseCreationMode() })
+        data.layouts.values.sortedWith(compareBy({ it.role.ordinal }, { it.name }, { it.alias })).forEach { layout ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                minimumHeight = dp(72)
+                setPaddingRelative(dp(12), dp(10), dp(12), dp(10))
+                val value = android.util.TypedValue()
+                if (theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true))
+                    setBackgroundResource(value.resourceId)
+                isFocusable = true
+                setOnClickListener { if (!busy) openEditor(layout.id, false) }
+                setOnLongClickListener {
+                    if (!busy) layoutActions(layout)
+                    true
+                }
+            }
+            val labels = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(settingsColor(if (isCollapsed && profile.name == selected)
-                        com.google.android.material.R.attr.colorSecondaryContainer else
-                        com.google.android.material.R.attr.colorSurfaceContainerLow))
-                    cornerRadius = dp(12).toFloat()
-                }
-                clipToOutline = true
-                setPadding(0, 0, 0, if (isCollapsed) 0 else dp(8))
+                addView(TextView(this@TextKeyboardLayoutProfileManagerActivity).apply {
+                    text = layout.name
+                    textSize = 16f
+                })
+                addView(TextView(this@TextKeyboardLayoutProfileManagerActivity).apply {
+                    setText(when (layout.role) {
+                        KeyboardRole.CHINESE -> R.string.keyboard_library_role_chinese
+                        KeyboardRole.ENGLISH -> R.string.keyboard_library_role_english
+                        KeyboardRole.NUMBER -> R.string.keyboard_library_role_number
+                        KeyboardRole.FUNCTION -> R.string.keyboard_library_role_function
+                    })
+                    textSize = 13f
+                    alpha = 0.7f
+                    setPaddingRelative(0, dp(3), 0, 0)
+                })
             }
-            list.addView(group, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-            val row = horizontal().apply {
-                setPadding(dp(16), dp(4), dp(4), dp(4))
-                if (profile.name == selected && !isCollapsed) {
-                    setBackgroundColor(settingsColor(com.google.android.material.R.attr.colorSecondaryContainer))
-                }
-            }
-            val name = label(display(profile.name), 16f).apply {
-                setTypeface(null, Typeface.BOLD)
-                if (profile.name == selected) {
-                    setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSecondaryContainer))
-                }
-                setOnClickListener { selected = profile.name; render() }
-            }
-            row.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(icon(R.drawable.ic_baseline_check_24, R.string.text_keyboard_layout_manage_activate) {
-                AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.setValue(profile.name)
-                ConfigProviders.provider = ConfigProviders.provider
-                selected = profile.name
-                expanded.add(profile.name)
-                render()
-            }.apply {
-                isEnabled = profile.name != activeProfile()
-                if (!isEnabled) {
-                    setColorFilter(settingsColor(androidx.appcompat.R.attr.colorPrimary))
-                    alpha = 1f
-                }
+            row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(TextView(this).apply {
+                text = layout.alias
+                textSize = 13f
+                alpha = 0.7f
+                maxLines = 1
+                maxWidth = dp(120)
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = android.view.Gravity.END
             })
-            row.addView(icon(R.drawable.ic_baseline_edit_24, R.string.text_keyboard_layout_manage_edit) {
-                selected = profile.name
-                openEditor()
-            })
-            row.addView(icon(R.drawable.ic_baseline_arrow_drop_down_24,
-                if (isCollapsed) R.string.text_keyboard_layout_manage_expand else R.string.text_keyboard_layout_manage_collapse) {
-                if (!expanded.add(profile.name)) expanded.remove(profile.name)
-                render()
-            }.apply { rotation = if (isCollapsed) -90f else 0f })
-            if (profile.name == selected) {
-                for (index in 0 until row.childCount) {
-                    (row.getChildAt(index) as? ImageButton)?.setColorFilter(
-                        settingsColor(com.google.android.material.R.attr.colorOnSecondaryContainer)
-                    )
-                }
-            }
-            group.addView(row)
-            if (isCollapsed) return@forEach
-            if (profile.failed) group.addView(label(getString(R.string.text_keyboard_layout_manage_read_failed), 14f).apply {
-                setTextColor(settingsColor(androidx.appcompat.R.attr.colorError))
-                setPadding(dp(16), dp(12), dp(16), dp(8))
-            })
-            if (profile.builtin) group.addView(label(getString(R.string.text_keyboard_layout_manage_builtin), 14f).apply {
-                setTextColor(settingsColor(android.R.attr.textColorSecondary))
-                setPadding(dp(16), dp(12), dp(16), dp(8))
-            })
-            val entries = profile.keys.mapNotNull { key -> LayoutJsonUtils.parseEntryKey(key)?.let { key to it } }
-            entries.groupBy { it.second.layoutName }.forEach { (base, layouts) ->
-                layouts.sortedWith(compareBy({ it.second.subLayout != null }, { it.second.subLayout }, { it.second.isSplit }))
-                    .forEach { (key, identity) ->
-                        val sub = identity.subLayout
-                        val name = LayoutJsonUtils.displayLayoutName(base, sub)
-                        val title = if (sub == null && !identity.isSplit) name else
-                            "• " + name +
-                                if (identity.isSplit) " · " + getString(R.string.text_keyboard_layout_split_layout) else ""
-                        val entryRow = horizontal().apply {
-                            setPadding(dp(if (sub == null && !identity.isSplit) 12 else 32), dp(2), dp(4), dp(2))
-                        }
-                        entryRow.addView(label(title, if (sub == null) 15f else 14f), LinearLayout.LayoutParams(0, -2, 1f))
-                        entryRow.addView(icon(R.drawable.ic_baseline_edit_24, R.string.text_keyboard_layout_manage_edit) {
-                            selected = profile.name
-                            openEditor(key)
-                        })
-                        group.addView(entryRow)
-                    }
-            }
+            list.addView(row)
+        }
+        list.addView(button(getString(R.string.keyboard_library_import_legacy)) { importLegacy() })
+    }
+
+    private fun layoutActions(layout: KeyboardLayoutDefinition) {
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        actions += getString(R.string.text_keyboard_layout_manage_edit) to { openEditor(layout.id, false) }
+        actions += getString(R.string.keyboard_library_copy) to { openEditor(layout.id, true) }
+        if (!layout.id.startsWith("builtin-")) actions += getString(R.string.keyboard_library_delete) to {
+            MaterialAlertDialogBuilder(this).setTitle(R.string.keyboard_library_delete)
+                .setMessage(layout.name).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    work { KeyboardLibraryStore.deleteLayout(layout.id) }
+                }.show()
+        }
+        showSettingsChoices(this, actions.map { it.first }, selected = -1, title = layout.name) { index ->
+            actions[index].second()
         }
     }
 
-    private fun openEditor(key: String? = null, action: String? = null) {
+    private fun chooseCreationMode() {
+        showSettingsChoices(this, listOf(
+            getString(R.string.keyboard_library_create_blank),
+            getString(R.string.keyboard_library_create_from_existing)
+        ), selected = -1, title = getString(R.string.keyboard_library_new_layout)) { index ->
+            if (index == 0) {
+                startActivity(Intent(this, TextKeyboardLayoutEditorActivity::class.java).apply {
+                    putExtra(TextKeyboardLayoutEditorActivity.EXTRA_LIBRARY_BLANK, true)
+                })
+            } else chooseTemplate()
+        }
+    }
+
+    private fun chooseTemplate() {
+        val layouts = catalog?.layouts?.values?.sortedWith(
+            compareBy({ it.role.ordinal }, { it.name }, { it.alias })
+        ).orEmpty()
+        showSettingsChoices(this, layouts.map {
+            it.name + if (it.alias.isBlank()) "" else " · " + it.alias
+        }, selected = -1, title = getString(R.string.keyboard_library_create_from_existing)) { i ->
+            openEditor(layouts[i].id, true)
+        }
+    }
+
+    private fun openEditor(id: String, copy: Boolean) {
         startActivity(Intent(this, TextKeyboardLayoutEditorActivity::class.java).apply {
-            putExtra(TextKeyboardLayoutEditorActivity.EXTRA_INITIAL_PROFILE, selected)
-            key?.let { putExtra(TextKeyboardLayoutEditorActivity.EXTRA_INITIAL_LAYOUT, it) }
-            action?.let { putExtra(TextKeyboardLayoutEditorActivity.EXTRA_MANAGER_ACTION, it) }
+            putExtra(TextKeyboardLayoutEditorActivity.EXTRA_LIBRARY_LAYOUT_ID, id)
+            putExtra(TextKeyboardLayoutEditorActivity.EXTRA_LIBRARY_COPY, copy)
         })
     }
 
-    private fun horizontal() = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = android.view.Gravity.CENTER_VERTICAL
-    }
-
-    private fun label(value: String, size: Float) = TextView(this).apply {
-        text = value
-        textSize = size
-        setTextColor(settingsColor(android.R.attr.textColorPrimary))
-    }
-
-    private fun icon(image: Int, title: Int, click: () -> Unit) = ImageButton(this).apply {
-        setImageResource(image)
-        contentDescription = getString(title)
-        minimumWidth = dp(48)
-        minimumHeight = dp(48)
-        setPadding(dp(10), dp(10), dp(10), dp(10))
-        setColorFilter(settingsColor(android.R.attr.textColorPrimary))
-        val background = android.util.TypedValue()
-        theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, background, true)
-        setBackgroundResource(background.resourceId)
-        setOnClickListener { click() }
+    private fun importLegacy() {
+        val profiles = UserConfigFiles.listTextKeyboardLayoutProfiles()
+            .filter { UserConfigFiles.textKeyboardLayoutJson(it)?.isFile == true }
+        MaterialAlertDialogBuilder(this).setTitle(R.string.keyboard_library_import_legacy)
+            .setItems(profiles.toTypedArray()) { _, index ->
+                val name = profiles[index]
+                work {
+                    val file = requireNotNull(UserConfigFiles.textKeyboardLayoutJson(name))
+                    val root = UserJsonConfigStore.parser.parseToJsonElement(
+                        UserJsonConfigStore.stripLineComments(file.readText())).jsonObject
+                    KeyboardLibraryStore.importLegacy(name, root)
+                }
+            }.show()
     }
 }

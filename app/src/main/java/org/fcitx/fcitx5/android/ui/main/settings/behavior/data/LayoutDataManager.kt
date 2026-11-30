@@ -118,9 +118,8 @@ class LayoutDataManager(private val context: Context) {
      * Reading + JSON parsing + migration of a layout file took long enough to drop frames when
      * done on the main thread, which is where every caller ran (see D7).
      */
-    suspend fun loadFromFileAsync(file: File?): Boolean = withContext(Dispatchers.IO) {
-        loadFromFile(file)
-    }
+    suspend fun loadFromFileAsync(file: File?, standalone: Boolean = false): Boolean =
+        withContext(Dispatchers.IO) { loadFromFile(file, standalone) }
 
     /**
      * [saveToFile] on [Dispatchers.IO].
@@ -152,6 +151,16 @@ class LayoutDataManager(private val context: Context) {
         }
     }
 
+    /** Accept precisely the snapshot committed to the independent library.
+     * No legacy file write or real-keyboard cache invalidation is needed here. */
+    internal fun acceptLibrarySave(snapshot: LayoutDataManager) {
+        originalEntries = snapshot.normalizedEntries()
+        originalLayoutHeightPercentOverrides = snapshot.layoutHeightPercentOverrides.toSortedMap()
+        originalLayoutHeightPercentOverridesLandscape = snapshot.layoutHeightPercentOverridesLandscape.toSortedMap()
+        originalLayoutAuxBarConfigs = snapshot.layoutAuxBarConfigs.toSortedMap()
+        originalLayoutAuxBarKeys = snapshot.normalizedLayoutAuxBarKeys()
+    }
+
     internal fun acceptSavedSnapshot(snapshot: LayoutDataManager) {
         originalEntries = snapshot.originalEntries
         originalLayoutHeightPercentOverrides = snapshot.originalLayoutHeightPercentOverrides
@@ -169,7 +178,7 @@ class LayoutDataManager(private val context: Context) {
     @Suppress("UNCHECKED_CAST")
     private fun copyKey(key: Map<String, Any?>): MutableMap<String, Any?> = copyValue(key) as MutableMap<String, Any?>
 
-    fun loadFromFile(file: File?): Boolean {
+    fun loadFromFile(file: File?, standalone: Boolean = false): Boolean {
         entries.clear()
         layoutHeightPercentOverrides.clear()
         layoutHeightPercentOverridesLandscape.clear()
@@ -224,7 +233,7 @@ class LayoutDataManager(private val context: Context) {
 
         // 迁移只在确实需要时执行：checkIfMigrationNeeded 原本写了却从未被调用，
         // 导致每次打开编辑器都跑一遍纯内存迁移。
-        if (file != null && migrationManager.checkIfMigrationNeeded()) {
+        if (!standalone && file != null && migrationManager.checkIfMigrationNeeded()) {
             runCatching {
                 migrationManager.migrateAllDisplayTextToSubmodeStructure()
             }.onFailure { e ->

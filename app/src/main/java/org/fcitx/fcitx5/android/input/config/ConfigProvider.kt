@@ -9,7 +9,6 @@ import android.os.Handler
 import android.os.Looper
 import kotlinx.serialization.json.JsonObject
 import org.fcitx.fcitx5.android.FcitxApplication
-import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import java.io.File
 
 typealias ConfigChangeListener = () -> Unit
@@ -28,11 +27,16 @@ object DefaultConfigProvider : ConfigProvider {
         if (FcitxApplication.getInstance().isDirectBootMode) {
             return UserConfigFiles.directBootTextKeyboardLayoutJson()?.takeIf { it.isFile }
         }
-        val profile = AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.getValue()
-        return UserConfigFiles.textKeyboardLayoutJson(profile)
+        // Legacy profiles are import sources, not runtime layout files.
+        return null
     }
-    override fun textKeyboardLayoutJson(): JsonObject? =
-        if (textKeyboardLayoutFile()?.isFile == true) null else BuiltinKeyboardLayout.json
+
+    override fun textKeyboardLayoutJson(): JsonObject? {
+        if (FcitxApplication.getInstance().isDirectBootMode) {
+            return if (textKeyboardLayoutFile()?.isFile == true) null else BuiltinKeyboardLayout.json
+        }
+        return KeyboardLibraryStore.activeProjection()?.json ?: BuiltinKeyboardLayout.json
+    }
 
     override fun popupPresetFile(): File? = UserConfigFiles.popupPresetJson()
     override fun fontsetFile(): File? = UserConfigFiles.fontsetJson()
@@ -104,6 +108,8 @@ object ConfigProviders {
         }
     }
 
+    internal fun notifyKeyboardLibraryChanged() = notifyListeners(textLayoutListeners)
+
     @Synchronized
     fun addTextKeyboardLayoutListener(listener: () -> Unit) {
         textLayoutListeners.add(listener)
@@ -168,9 +174,10 @@ object ConfigProviders {
 
     @Synchronized
     fun ensureWatching() {
-        // Skip file watching when provider uses in-memory JSON (e.g., preview scenarios)
-        // This avoids null pointer exceptions and unnecessary file monitoring
-        if (provider.textKeyboardLayoutJson() != null) {
+        // Preview providers may supply only in-memory JSON. The default provider
+        // also uses memory for keyboards, but its popup, button and font files
+        // still need watching. Do not acquire the library lock under this monitor.
+        if (provider !== DefaultConfigProvider && provider.textKeyboardLayoutJson() != null) {
             return
         }
 

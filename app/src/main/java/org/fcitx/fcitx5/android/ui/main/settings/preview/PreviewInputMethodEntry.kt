@@ -27,6 +27,7 @@ object PreviewInputMethodEntry {
             ?.copy(
                 uniqueName = layoutName,
                 name = layoutName,
+                schemaId = "", // A synthetic editor target is not the live Rime schema.
                 subMode = if (selectedSubModeLabel.isNotEmpty()) {
                     base.subMode.copy(
                         label = selectedSubModeLabel,
@@ -68,6 +69,8 @@ object PreviewInputMethodEntry {
      * 查布局先看 uniqueName 再看 displayName，两者都不等于分节名就会退回内置 QWERTY。
      */
     fun createRealLayoutPreview(realIme: InputMethodEntry?): InputMethodEntry {
+        if (realIme != null && org.fcitx.fcitx5.android.input.config.KeyboardLibraryStore.activeProjection() != null)
+            return realIme
         val layoutName = resolveRealLayoutName(realIme)
         val preview = create(layoutName = layoutName, base = realIme)
         if (realIme != null) return preview.copy(name = realIme.name)

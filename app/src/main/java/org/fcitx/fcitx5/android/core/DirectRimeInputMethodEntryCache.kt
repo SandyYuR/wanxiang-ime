@@ -29,7 +29,7 @@ internal class DirectRimeInputMethodEntryCache {
     fun get(ascii: Boolean, schema: String, schemaName: String, displayName: String): InputMethodEntry {
         val cached = entry
         if (cached != null && this.ascii == ascii && this.displayName == displayName &&
-            (ascii || (this.schema == schema && this.schemaName == schemaName))) return cached
+            this.schema == schema && (ascii || this.schemaName == schemaName)) return cached
 
         this.ascii = ascii
         this.schema = schema
@@ -41,7 +41,8 @@ internal class DirectRimeInputMethodEntryCache {
             InputMethodSubMode(schemaName, schemaName, "fcitx-rime:$schema")
         }
         return InputMethodEntry(
-            IME_ID, displayName, "fcitx-rime", "中州韵", "㞢", "zh", "rime", true, subMode
+            IME_ID, displayName, "fcitx-rime", "中州韵", "㞢", "zh", "rime", true, subMode,
+            schemaId = schema
         ).also { entry = it }
     }
 }

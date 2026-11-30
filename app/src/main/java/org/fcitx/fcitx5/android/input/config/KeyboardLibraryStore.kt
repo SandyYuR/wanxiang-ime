@@ -1,0 +1,264 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+package org.fcitx.fcitx5.android.input.config
+
+import android.util.AtomicFile
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.*
+import org.fcitx.fcitx5.android.FcitxApplication
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.input.keyboard.LayoutVariantResolver
+import org.fcitx.fcitx5.android.input.keyboard.NumericLayoutResolver
+import timber.log.Timber
+import java.io.File
+import java.util.UUID
+
+/** Flat layout resources only. No schema or display name is a layout ID. */
+@Serializable
+internal data class KeyboardLibraryFile(
+    val version: Int = 2,
+    val library: KeyboardLayoutLibrary,
+)
+
+internal object KeyboardLibraryStore {
+    private const val FILE_NAME = "KeyboardLibrary.json"
+    private val codec = Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = true }
+    private var cached: KeyboardLayoutCatalog? = null
+    private var cachedFile: File? = null
+    private var revision = 0L
+    private var projected: Projection? = null
+    private var projectionLoadFailed = false
+    private var bindingSource: String? = null
+    private var bindingCache: Map<String, String> = emptyMap()
+
+    @Synchronized
+    fun bindings(): Map<String, String> {
+        val raw = AppPrefs.getInstance().keyboard.schemaKeyboardBindings.getValue()
+        if (raw != bindingSource) {
+            bindingCache = runCatching { codec.decodeFromString<Map<String, String>>(raw) }
+                .onFailure { Timber.w(it, "Invalid scheme keyboard bindings") }
+                .getOrDefault(emptyMap())
+            bindingSource = raw
+        }
+        return bindingCache
+    }
+
+    /** Only scheme settings call this. No deployment and no scheme switch. */
+    @Synchronized
+    fun bind(schemaId: String, layoutId: String?) {
+        require(schemaId.isNotBlank())
+        if (layoutId != null) {
+            val layout = requireNotNull(read().layouts[layoutId])
+            require(layout.role == KeyboardRole.CHINESE || layout.role == KeyboardRole.ENGLISH)
+        }
+        val next = bindings().toMutableMap()
+        if (layoutId == null) next.remove(schemaId) else next[schemaId] = layoutId
+        val raw = codec.encodeToString(next.toSortedMap())
+        AppPrefs.getInstance().keyboard.schemaKeyboardBindings.setValue(raw)
+        bindingSource = raw
+        bindingCache = next.toMap()
+    }
+
+    internal data class Projection(
+        val catalog: KeyboardLayoutCatalog,
+        val bindings: Map<String, String>,
+        val json: JsonObject,
+        val revision: Long,
+    )
+
+    private fun file(): File = File(requireNotNull(UserConfigFiles.configDir()), FILE_NAME)
+
+    private fun asLibrary(catalog: KeyboardLayoutCatalog) =
+        KeyboardLayoutLibrary(catalog.layouts.values.toList())
+
+    /** Read only on first use or explicit invalidation. Corruption must never become an empty writable library. */
+    @Synchronized
+    fun read(): KeyboardLayoutCatalog {
+        val path = file()
+        if (cachedFile == path) cached?.let { return it }
+        val catalog = if (path.exists() || File(path.path + ".bak").exists()) {
+            val saved = codec.decodeFromString<KeyboardLibraryFile>(
+                AtomicFile(path).openRead().bufferedReader().use { it.readText() })
+            require(saved.version in 1..2) { "Unsupported keyboard library version" }
+            // v1 groups and reverse associations are no longer interpreted.
+            // Preserve all layout IDs and edited content; add missing bundled defaults.
+            val layouts = saved.library.layouts.associateBy { it.id }.toMutableMap()
+            BuiltinKeyboardLayout.catalog?.layouts?.forEach { (id, preset) ->
+                val existing = layouts[id]
+                if (existing == null) layouts[id] = preset
+                else if (saved.version == 1) layouts[id] = existing.copy(
+                    alias = existing.alias.ifBlank { preset.alias },
+                    author = existing.author.ifBlank { preset.author })
+            }
+            checked(KeyboardLayoutLibrary(layouts.values.toList()))
+        } else requireNotNull(BuiltinKeyboardLayout.catalog)
+        cachedFile = path
+        cached = catalog
+        projectionLoadFailed = false
+        return catalog
+    }
+
+    private fun checked(library: KeyboardLayoutLibrary): KeyboardLayoutCatalog {
+        require(library.layouts.all { validContent(it.content) }) { "Keyboard has no valid rows" }
+        return KeyboardLayoutCatalog(library)
+    }
+
+    internal fun validContent(content: JsonElement): Boolean {
+        val rows = LayoutVariantResolver.rowsArrayOf(content) ?: return false
+        return rows.isNotEmpty() && rows.all { row ->
+            row is JsonArray && row.isNotEmpty() && row.all { it is JsonObject }
+        }
+    }
+
+    @Synchronized
+    fun update(transform: (KeyboardLayoutLibrary) -> KeyboardLayoutLibrary): KeyboardLayoutCatalog {
+        val before = read()
+        val previous = asLibrary(before)
+        val next = transform(previous)
+        if (next == previous) return before
+        val after = checked(next)
+        val path = file()
+        path.parentFile?.mkdirs()
+        val atomic = AtomicFile(path)
+        val bytes = codec.encodeToString(KeyboardLibraryFile(library = asLibrary(after)))
+            .toByteArray(Charsets.UTF_8)
+        val output = atomic.startWrite()
+        try {
+            output.write(bytes)
+            atomic.finishWrite(output)
+        } catch (e: Exception) {
+            atomic.failWrite(output)
+            throw e
+        }
+        val relevant = bindings().values.toSet() + BuiltinKeyboardLayout.catalog?.layouts.orEmpty().keys +
+            AppPrefs.getInstance().keyboard.numericLayoutOverride.getValue()
+        val affectsActive = relevant.any { before.layouts[it]?.content != after.layouts[it]?.content ||
+            before.layouts[it]?.role != after.layouts[it]?.role }
+        cached = after
+        cachedFile = path
+        // Preserve a render snapshot on metadata-only changes. For other rows
+        // rebuild the lookup index, but only relevant rendering changes notify the IME.
+        val oldProjection = projected
+        val sameRows = before.layouts.keys == after.layouts.keys && before.layouts.all { (id, old) ->
+            after.layouts[id]?.let { it.content == old.content && it.role == old.role } == true
+        }
+        projected = if (sameRows) oldProjection?.copy(catalog = after) else null
+        if (affectsActive) ConfigProviders.notifyKeyboardLibraryChanged()
+        return after
+    }
+
+    fun saveLayout(layout: KeyboardLayoutDefinition) = update { library ->
+        library.copy(layouts = library.layouts.filterNot { it.id == layout.id } + layout)
+    }
+
+    fun setHeight(layoutId: String, key: String, percent: Int): Boolean {
+        require(percent in 10..90)
+        var found = false
+        update { library ->
+            library.copy(layouts = library.layouts.map { layout ->
+                if (layout.id != layoutId) layout else {
+                    found = true
+                    val content = (layout.content as? JsonObject)?.toMutableMap()
+                        ?: mutableMapOf("default" to layout.content)
+                    val metadata = (content["__meta__"] as? JsonObject)?.toMutableMap() ?: mutableMapOf()
+                    metadata[key] = JsonPrimitive(percent)
+                    content["__meta__"] = JsonObject(metadata)
+                    layout.copy(content = JsonObject(content))
+                }
+            })
+        }
+        return found
+    }
+
+    @Synchronized
+    fun deleteLayout(id: String): KeyboardLayoutCatalog {
+        val result = update { library ->
+            require(!id.startsWith("builtin-")) { "Built-in keyboard cannot be deleted" }
+            library.copy(layouts = library.layouts.filterNot { it.id == id })
+        }
+        val remaining = bindings().filterValues { it != id }
+        if (remaining != bindings()) {
+            val raw = codec.encodeToString(remaining.toSortedMap())
+            AppPrefs.getInstance().keyboard.schemaKeyboardBindings.setValue(raw)
+            bindingSource = raw
+            bindingCache = remaining
+        }
+        return result
+    }
+
+    fun newId(): String = UUID.randomUUID().toString()
+
+    /** Explicit, repeatable import. Original profiles are never overwritten. No guessed schema associations. */
+    fun importLegacy(profile: String, root: JsonObject): KeyboardLayoutCatalog =
+        importLayouts(profile, root) { key -> legacyId(profile, key) }
+
+    /** Shared resources are independent copies and never replace an existing keyboard. */
+    fun importShared(name: String, root: JsonObject): KeyboardLayoutCatalog =
+        importLayouts(name, root) { newId() }
+
+    private fun importLayouts(
+        profile: String,
+        root: JsonObject,
+        idFor: (String) -> String,
+    ): KeyboardLayoutCatalog = update { library ->
+            val layouts = mutableListOf<KeyboardLayoutDefinition>()
+            fun add(key: String, name: String, role: KeyboardRole, rows: JsonElement) {
+                if (validContent(rows)) layouts += KeyboardLayoutDefinition(
+                    idFor(key), name, role, rows, alias = profile)
+            }
+            root.forEach { (base, element) ->
+                val role = when {
+                    base == "text_editor" -> KeyboardRole.FUNCTION
+                    NumericLayoutResolver.isNumericLayerLabel(base) -> KeyboardRole.NUMBER
+                    else -> KeyboardRole.CHINESE
+                }
+                val obj = element as? JsonObject
+                val own = obj?.let { JsonObject(it.filterKeys { k ->
+                    k == "default" || k.isEmpty() || k == "__meta__" || k.startsWith("__variant__:")
+                }) } ?: element
+                add(base, base, role, own)
+                obj?.forEach { (key, content) ->
+                    if (key != "default" && key.isNotEmpty() && key != "__meta__" &&
+                        !key.startsWith("__variant__:")) {
+                        val subRole = when {
+                            NumericLayoutResolver.isNumericLayerLabel(key) -> KeyboardRole.NUMBER
+                            key.startsWith("__layer__:") -> KeyboardRole.FUNCTION
+                            else -> KeyboardRole.CHINESE
+                        }
+                        add("$base:$key", key.removePrefix("__layer__:"), subRole, content)
+                    }
+                }
+            }
+            require(layouts.isNotEmpty()) { "No valid keyboards in profile" }
+            library.copy(layouts = library.layouts + layouts.filter { candidate ->
+                library.layouts.none { it.id == candidate.id }
+            })
+        }
+
+    private fun legacyId(profile: String, key: String): String =
+        "import-" + UUID.nameUUIDFromBytes(("$profile\u0000$key").toByteArray(Charsets.UTF_8))
+
+    /** A cached, in-memory adapter for existing render/temporary-layer APIs.
+     * The authoritative disk format is the flat library, not this projection. */
+    @Synchronized
+    fun activeProjection(): Projection? {
+        if (!AppPrefs.isInitialized()) return null
+        if (FcitxApplication.getInstance().isDirectBootMode) return null
+        val bindings = bindings()
+        projected?.takeIf { it.bindings == bindings }?.let { return it }
+        // A corrupt file must not be reparsed on each keyboard signature check.
+        // Opening the library explicitly retries read(), without overwriting the file.
+        if (projectionLoadFailed) return null
+        val catalog = try { read() } catch (e: Exception) {
+            projectionLoadFailed = true
+            Timber.e(e, "Cannot load keyboard library; using safe layout")
+            return null
+        }
+        val entries = linkedMapOf<String, JsonElement>()
+        catalog.layouts.values.forEach { entries[it.id] = it.content }
+        catalog.resolve(KeyboardRole.ENGLISH)?.let { entries["default"] = it.content }
+        catalog.resolve(KeyboardRole.NUMBER)?.let { entries["数字"] = it.content }
+        catalog.resolve(KeyboardRole.FUNCTION)?.let { entries["text_editor"] = it.content }
+        return Projection(catalog, bindings, JsonObject(entries), ++revision).also { projected = it }
+    }
+}

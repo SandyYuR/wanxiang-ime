@@ -378,8 +378,8 @@ Snapshot Engine::action(int64_t generation, int64_t revision, int action, int in
     case 1: if (index >= 0) api_->select_candidate_on_current_page(session_, index); break;
     case 2: if (RIME_API_AVAILABLE(api_, change_page)) api_->change_page(session_, index < 0); break;
     case 3:
-        api_->set_option(session_, "ascii_mode", false);
-        api_->select_schema(session_, value.c_str());
+        handled = api_->select_schema(session_, value.c_str());
+        if (handled) api_->set_option(session_, "ascii_mode", false);
         break;
     case 4:
         handled = false;

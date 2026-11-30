@@ -254,6 +254,11 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             "text_keyboard_layout_profile",
             "default"
         ).apply { register() }
+        /** Frontend scheme_id -> layout_id overrides; empty uses bundled defaults. */
+        val schemaKeyboardBindings = ManagedPreference.PString(
+            sharedPreferences, "schema_keyboard_bindings", "{}"
+        ).apply { register() }
+
         /**
          * 数字输入框使用的键盘布局。
          *

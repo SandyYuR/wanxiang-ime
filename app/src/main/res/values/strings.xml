@@ -81,7 +81,7 @@
     <string name="keyboard_category_behavior">Key Behavior</string>
     <string name="keyboard_category_feedback">Key Feedback</string>
     <string name="keyboard_category_toolbar">Toolbar</string>
-    <string name="keyboard_category_editors">Keyboard layout customization</string>
+    <string name="keyboard_category_editors">Keyboard layouts</string>
     <string name="one_handed_keyboard">One-handed Keyboard</string>
     <string name="clipboard_suggestion_timeout">Clipboard suggestion timeout</string>
     <string name="version">Version</string>
@@ -1019,6 +1019,8 @@
     <string name="share_receive_layout_overwrite_message">Importing this shared layout will replace layout profile "%1$s". Continue?</string>
     <string name="share_receive_popup_imported">Popup preset imported.</string>
     <string name="share_receive_layout_imported">Layout imported into profile "%1$s".</string>
+    <string name="share_receive_library_import_message">Import "%1$s" as independent keyboards in the keyboard library?</string>
+    <string name="share_receive_library_imported">Imported "%1$s" into the keyboard library.</string>
     <string name="share_receive_theme_imported_migrated">Theme imported and migrated to the current version.</string>
     <string name="share_receive_file_path_title">Import file path</string>
     <string name="share_receive_file_path_message">Choose a folder inside the app files directory. Current folder: %1$s</string>
@@ -1087,7 +1089,8 @@
     <string name="settings_group_input">Input &amp; candidates</string>
     <string name="settings_group_input_summary">Candidate bar, candidate window and voice input</string>
     <string name="settings_group_keyboard">Keyboard</string>
-    <string name="settings_group_keyboard_summary">Key and toolbar settings, keyboard layout customization</string>
+    <string name="settings_group_keyboard_summary">Keyboard size, key behavior, feedback and toolbar</string>
+    <string name="settings_group_keyboard_layout_summary">Keyboard library, layout editor and numeric keyboard</string>
     <string name="settings_group_appearance">Appearance</string>
     <string name="settings_group_appearance_summary">Themes, icons and fonts</string>
     <string name="settings_group_convenience">Convenience</string>

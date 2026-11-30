@@ -10,6 +10,8 @@ import timber.log.Timber
 object BuiltinKeyboardLayout {
     const val ASSET = "bundled/default_keyboard_layout.json"
 
+    internal val catalog: KeyboardLayoutCatalog? by lazy { json?.let(BuiltinLayoutCatalog::create) }
+
     val json: JsonObject? by lazy {
         runCatching {
             appContext.assets.open(ASSET).bufferedReader(Charsets.UTF_8).use {

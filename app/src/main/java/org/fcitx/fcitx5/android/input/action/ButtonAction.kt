@@ -24,9 +24,7 @@ import org.fcitx.fcitx5.android.input.status.StatusAreaWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.ButtonsCustomizerActivity
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutProfileManagerActivity
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.TextKeyboardLayoutProfilePickerActivity
 import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 import org.fcitx.fcitx5.android.ui.main.rimeupdate.RimeSchemeUpdateActivity
 import org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity
@@ -970,7 +968,7 @@ data object EditTextKeyboardLayoutAction : ButtonAction() {
         view: View?,
         onActionComplete: (() -> Unit)?
     ) {
-        context.startActivity(Intent(context, TextKeyboardLayoutEditorActivity::class.java).apply {
+        context.startActivity(Intent(context, TextKeyboardLayoutProfileManagerActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })
     }
@@ -979,7 +977,7 @@ data object EditTextKeyboardLayoutAction : ButtonAction() {
 data object TextKeyboardLayoutFileSelectAction : ButtonAction() {
     override val id = "text_keyboard_layout_file_select"
     override val defaultIcon = R.drawable.ic_baseline_library_books_24
-    override val defaultLabelRes = R.string.text_keyboard_layout_file_select_title
+    override val defaultLabelRes = R.string.keyboard_library_title
 
     override fun execute(
         context: Context,
@@ -989,7 +987,7 @@ data object TextKeyboardLayoutFileSelectAction : ButtonAction() {
         view: View?,
         onActionComplete: (() -> Unit)?
     ) {
-        context.startActivity(Intent(context, TextKeyboardLayoutProfilePickerActivity::class.java).apply {
+        context.startActivity(Intent(context, TextKeyboardLayoutProfileManagerActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })
     }
@@ -998,7 +996,7 @@ data object TextKeyboardLayoutFileSelectAction : ButtonAction() {
 data object TextKeyboardLayoutProfilesAction : ButtonAction() {
     override val id = "text_keyboard_layout_profiles"
     override val defaultIcon = R.drawable.ic_baseline_keyboard_24
-    override val defaultLabelRes = R.string.text_keyboard_layout_manage_title
+    override val defaultLabelRes = R.string.keyboard_library_title
 
     override fun execute(
         context: Context,

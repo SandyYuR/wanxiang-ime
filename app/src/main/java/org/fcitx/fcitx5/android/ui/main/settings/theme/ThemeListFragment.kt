@@ -24,13 +24,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeFilesManager
-import org.fcitx.fcitx5.android.data.theme.ThemeKits
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemeMonet
-import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
 import org.fcitx.fcitx5.android.utils.applyNavBarInsetsBottomPadding
 import org.fcitx.fcitx5.android.utils.importErrorDialog
@@ -293,7 +290,6 @@ class ThemeListFragment : Fragment() {
                 .setNegativeButton(R.string.disable_it) { _, _ ->
                     followSystemDayNightTheme = false
                     updateSelectedThemes()
-                    // 关掉跟随系统只是选择的前提；配套布局是否一并应用仍然要问一次。
                     continueSelectTheme(theme)
                 }
                 .show()
@@ -302,47 +298,7 @@ class ThemeListFragment : Fragment() {
         continueSelectTheme(theme)
     }
 
-    /** 主题选择的后半段：成套主题先问一次，是否同时应用配套布局；图标和字体保持独立。 */
     private fun continueSelectTheme(theme: Theme) {
-        val kit = ThemeKits.kitOf(theme)
-        if (kit != null && !isKitApplied(kit)) {
-            promptApplyKit(theme, kit)
-            return
-        }
-        ThemeManager.setNormalModeTheme(theme)
-    }
-
-    /** 只检查配套布局，字体及图标属于独立的全局设置。 */
-    private fun isKitApplied(kit: ThemeKits.Kit): Boolean =
-        AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.getValue() == kit.layoutProfile
-
-    private fun promptApplyKit(theme: Theme, kit: ThemeKits.Kit) {
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.theme_kit_title)
-            .setMessage(getString(R.string.theme_kit_message, theme.name))
-            .setPositiveButton(R.string.theme_kit_apply_all) { _, _ -> applyKit(theme, kit) }
-            // 取消只意味着「不要配套资源」，用户点的仍然是他要的那套配色。
-            .setNegativeButton(R.string.theme_kit_theme_only) { _, _ ->
-                ThemeManager.setNormalModeTheme(theme)
-            }
-            .show()
-    }
-
-    /**
-     * 成套应用：布局与操作键形状先就位，主题最后切。
-     *
-     * 主题变更会触发键盘整体重绘，放在最后只需一次刷新就能看到成套结果，
-     * 不会先出现「新布局配旧配色」的中间态。资源缺失时跳过对应一项，
-     * 避免把选择指向不存在的布局或字体。
-     */
-    private fun applyKit(theme: Theme, kit: ThemeKits.Kit) {
-        if (kit.layoutProfile == UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE ||
-            UserConfigFiles.textKeyboardLayoutJson(kit.layoutProfile)?.isFile == true
-        ) {
-            AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.setValue(kit.layoutProfile)
-        }
-        // 只覆盖偏好本身：用户之后仍可以在「键盘」里改回来，换主题不会反复重置。
-        kit.specialKeyOvalShape?.let { ThemeManager.prefs.specialKeyOvalShape.setValue(it) }
         ThemeManager.setNormalModeTheme(theme)
     }
 

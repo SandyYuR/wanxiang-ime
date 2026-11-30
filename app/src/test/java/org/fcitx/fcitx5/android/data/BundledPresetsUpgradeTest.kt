@@ -3,7 +3,6 @@ package org.fcitx.fcitx5.android.data
 
 import java.io.File
 import kotlinx.serialization.json.*
-import org.fcitx.fcitx5.android.data.theme.ThemeKits
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.config.BuiltinKeyboardLayout
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManager
@@ -124,7 +123,12 @@ class BundledPresetsUpgradeTest {
         assertTrue(base.containsKey("wanxiang_zrm_18keys"))
         assertTrue(base.containsKey("__layer__:数字"))
         assertEquals("默认", ThemeManager.DefaultTheme.name)
-        assertEquals("default", ThemeKits.kitOf(ThemeManager.DefaultTheme)?.layoutProfile)
+        val catalog = requireNotNull(BuiltinKeyboardLayout.catalog)
+        for (keys in listOf(9, 14, 17, 18)) {
+            assertEquals("builtin-zh-$keys", catalog.resolve(
+                org.fcitx.fcitx5.android.input.config.KeyboardRole.CHINESE,
+                "wanxiang_${keys}key")?.id)
+        }
         val parsed = LayoutDataManager(appContext).loadDefaultPreset()
         assertTrue(parsed.keys.containsAll(listOf("default", "default:wanxiang_t9",
             "default:wanxiang_zrm_18keys", "default:__layer__:数字")))
