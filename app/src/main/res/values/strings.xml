@@ -402,6 +402,10 @@
     <string name="space_bar_password_hint">(Password)</string>
     <string name="show_lang_switch_key">Show schema switch key</string>
     <string name="horizontal_candidate_style">Horizontal candidate style</string>
+    <string name="code_choice_settings">Code selector</string>
+    <string name="code_choice_display">Code display</string>
+    <string name="code_choice_display_original">Input codes</string>
+    <string name="code_choice_display_converted">Dictionary codes</string>
     <string name="horizontal_candidate_never_fill">Never fill width</string>
     <string name="horizontal_candidate_auto_fill">Fill width on demand</string>
     <string name="horizontal_candidate_always_fill">Always fill width</string>
@@ -667,6 +671,9 @@
     <string name="text_keyboard_layout_aux_bar_none">None</string>
     <string name="text_keyboard_layout_aux_bar_position">Position</string>
     <string name="text_keyboard_layout_aux_bar_size_percent">Width / Height</string>
+    <string name="text_keyboard_layout_pinyin_selector_left">Left-side pinyin selector</string>
+    <string name="text_keyboard_layout_pinyin_selector_symbols">Idle symbols, separated by spaces</string>
+    <string name="text_keyboard_layout_pinyin_selector_full_width_bottom_row">Keep the bottom row full width</string>
     <string name="text_keyboard_layout_aux_bar_left">Left</string>
     <string name="text_keyboard_layout_aux_bar_right">Right</string>
     <string name="text_keyboard_layout_aux_bar_top">Top</string>
@@ -1090,7 +1097,7 @@
     <string name="settings_home_category_daily">Everyday</string>
     <string name="settings_home_category_more">Occasional</string>
     <string name="settings_group_input">Input &amp; candidates</string>
-    <string name="settings_group_input_summary">Candidate bar, candidate window and voice input</string>
+    <string name="settings_group_input_summary">Candidates, code selection and voice input</string>
     <string name="settings_group_keyboard">Keyboard</string>
     <string name="settings_group_keyboard_summary">Keyboard size, key behavior, feedback and toolbar</string>
     <string name="settings_group_keyboard_layout_summary">Keyboard library, layout editor and numeric keyboard</string>

@@ -33,6 +33,7 @@ internal object DirectRimePresentation {
                     false,
                     false,
                     CandidateTabActionTarget(context, index),
+                    convertedCode = snapshot.tabAliases.getOrElse(index) { "" },
                 )
             }
         }
@@ -47,6 +48,9 @@ internal object DirectRimePresentation {
             FormattedText.Empty,
             tabs,
             statusHintId = if (snapshot.ready) statusHintId else 0,
+            codeChoiceInputSession = snapshot.generation.takeIf {
+                snapshot.ready && !snapshot.ascii && (snapshot.preedit.isNotEmpty() || tabs.isNotEmpty())
+            },
         )
     }
 

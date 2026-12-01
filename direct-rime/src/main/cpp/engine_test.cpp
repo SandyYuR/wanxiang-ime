@@ -315,6 +315,48 @@ RimeApi api() {
 #endif
     return a;
 }
+void testCodeChoiceDetails() {
+#ifdef RIME_EVO_CODE_CHOICE_DETAILS
+    f = {}; auto a = api();
+    static char original[] = "not-a-tone-suffix";
+    static char replacement[] = "validated'";
+    static char alias[] = "nǐ";
+    static RimeCodeChoiceDetail item;
+    item = {{1, 3, original, replacement}, alias};
+    // The details API supersedes the legacy read when both are available.
+    a.get_code_choices = [](RimeSessionId, RimeCodeChoice**, size_t*) -> Bool {
+        throw std::logic_error("unexpected legacy code choice read");
+    };
+    a.get_code_choice_details = [](RimeSessionId, RimeCodeChoiceDetail** choices, size_t* count) -> Bool {
+        *choices = &item; *count = 1; return true;
+    };
+    a.free_code_choice_details = [](RimeCodeChoiceDetail*, size_t) { ++f.freedTabs; };
+#ifdef RIME_EVO_CODE_CHOICE_PREPARE
+    static int preparations;
+    preparations = 0;
+    a.prepare_code_choice_layers = [](RimeSessionId) -> Bool {
+        ++preparations;
+        CHECK(f.freedTabs == 0);
+        return true;
+    };
+#endif
+    Engine engine(&a); engine.start("shared", "user");
+    const auto first = engine.begin(1, "editor");
+    CHECK(first.tabs == std::vector<std::string>{original});
+    CHECK(first.tabAliases == std::vector<std::string>{alias});
+    item.display_code = nullptr;
+    const auto next = engine.key(1, 'x', 0, true);
+    CHECK(next.tabsRevision > first.tabsRevision && next.tabAliases[0].empty());
+    const auto selected = engine.action(1, next.revision, 4, 0, "");
+    CHECK(selected.handled && f.selectedStart == 1 && f.selectedSpan == 2 &&
+          f.selectedReplacement == replacement && f.freedTabs > 0);
+#ifdef RIME_EVO_CODE_CHOICE_PREPARE
+    CHECK(preparations == 1);
+#endif
+    engine.stop();
+#endif
+}
+
 void testInputContract() {
     f = {}; auto a = api(); Engine engine(&a); engine.start("shared", "user");
     auto initial = engine.begin(1, "editor.one"); CHECK(initial.gate == Ready);
@@ -970,6 +1012,39 @@ void testNativePrewarm() {
     CHECK(engine.currentSchema() == "native-choice");
     CHECK(engine.prewarmAssets() == f.warmPaths);
     CHECK(f.warmCalls == 1 && f.freedWarm == 1 && f.created == 0);
+    CHECK(engine.prewarmAssets(true) == f.warmPaths); // Old cores use ordinary prewarm.
+#ifdef RIME_EVO_CODE_CHOICE_PREWARM
+    static int codeChoicePrewarms;
+    codeChoicePrewarms = 0;
+    a.prewarm_schema_with_code_choices = [](const char* schema, RimeStringList* result) -> Bool {
+        CHECK(schema == nullptr);
+        ++codeChoicePrewarms;
+        *result = {};
+        return true;
+    };
+    CHECK(engine.prewarmAssets() == f.warmPaths && codeChoicePrewarms == 0);
+    CHECK(engine.prewarmAssets(true).empty() && codeChoicePrewarms == 1);
+    CHECK(f.warmCalls == 3 && f.freedWarm == 4 && f.created == 0);
+    a.prewarm_schema_with_code_choices = nullptr;
+#endif
+#ifdef RIME_EVO_INTERRUPTIBLE_PREWARM
+    static int interruptiblePrewarms;
+    interruptiblePrewarms = 0;
+    a.prewarm_schema_interruptible = [](
+        const char*, RimeStringList*, Bool layers, Bool (*cancelled)(void*), void* data
+    ) -> Bool {
+        CHECK(layers);
+        ++interruptiblePrewarms;
+        return !cancelled(data);
+    };
+    int polls = 0;
+    auto cancelled = [](void* data) -> Bool { return ++*static_cast<int*>(data) > 1; };
+    CHECK(engine.prewarmAssets(true, cancelled, &polls).empty());
+    CHECK(interruptiblePrewarms == 1 && polls == 2 && f.warmCalls == 3);
+    CHECK(engine.prewarmAssets(true, cancelled, &polls).empty());
+    CHECK(interruptiblePrewarms == 1 && f.warmCalls == 3);
+    a.prewarm_schema_interruptible = nullptr;
+#endif
     engine.releasePrewarm();
     CHECK(f.releasedWarm == 1);
     a.prewarm_schema = nullptr;
@@ -1061,7 +1136,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc != 1) { std::cerr << "usage: engine-test [--statistics]\n"; return 2; }
-        testInputContract(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequence(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testNativeSchemaSwitchSelection(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSessionReuseAndEditorIsolation(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testNativePrewarm(); testRuntimeSettings(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
+        testInputContract(); testCodeChoiceDetails(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequence(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testNativeSchemaSwitchSelection(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSessionReuseAndEditorIsolation(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testNativePrewarm(); testRuntimeSettings(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

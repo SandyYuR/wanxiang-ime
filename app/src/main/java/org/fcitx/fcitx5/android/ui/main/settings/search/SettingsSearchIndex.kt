@@ -188,6 +188,7 @@ object SettingsSearchIndex {
         R.string.horizontal_candidate_style to "horizontal_candidate_style",
         R.string.horizontal_candidate_overflow_scroll to
             "horizontal_candidate_overflow_scroll",
+        R.string.code_choice_display to "code_choice_display",
         R.string.highlight_first_candidate to "highlight_first_candidate",
         R.string.show_candidate_index_badge to "show_candidate_index_badge",
         R.string.candidate_index_badge_position to "candidate_index_badge_position",
@@ -760,6 +761,11 @@ object SettingsSearchIndex {
             R.string.horizontal_candidate_style, P_INPUT,
             listOf("horizontal candidate", "候选栏样式", "候选宽度"),
             route = keyboard(CANDIDATE)
+        ),
+        SettingsSearchEntry(
+            R.string.code_choice_display, P_INPUT + R.string.code_choice_settings,
+            listOf("code choice", "code selector", "original code", "编码筛选器", "编码选择", "原始编码", "转换后编码"),
+            route = SettingsRoute.CodeChoices
         ),
         SettingsSearchEntry(
             R.string.highlight_first_candidate, P_INPUT,

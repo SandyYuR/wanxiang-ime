@@ -17,7 +17,10 @@ import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.AuxBarAction
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.InputMethodEntry
+import org.fcitx.fcitx5.android.core.toAuxBarAction
+import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.broadcast.ReturnKeyDrawableComponent
@@ -141,6 +144,14 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
 
     /** Most recent input panel data received via [onInputPanelUpdate]. */
     private var lastPanelData = FcitxEvent.InputPanelEvent.Data()
+    private val codeChoiceDisplayPreference = AppPrefs.getInstance().codeChoices.display
+    private var codeChoiceDisplay = codeChoiceDisplayPreference.getValue()
+    private val codeChoiceDisplayListener = ManagedPreference.OnChangeListener<CodeChoiceDisplay> { _, display ->
+        if (codeChoiceDisplay != display) {
+            codeChoiceDisplay = display
+            refreshAuxBar()
+        }
+    }
     private var latchedLayerKey: String? = null
     private var oneShotLayerKey: String? = null
     private val layerHistory = ArrayDeque<String>()
@@ -317,6 +328,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         // Seed the panel snapshot once per attach (low frequency, unlike onCandidateUpdate)
         // so aux actions are correct even before the first InputPanelEvent arrives.
         lastPanelData = fcitx.runImmediately { inputPanelCached }
+        lastAuxActions = parseAuxActions(lastPanelData)
         getOrCreateKeyboard(target)?.let {
             it.keyActionListener = keyActionListener
             it.popupActionListener = popupActionListener
@@ -477,18 +489,20 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         return if (panel.auxBarActions.isNotEmpty()) {
             panel.auxBarActions.toList()
         } else {
-            panel.tabs.map { AuxBarAction(it.id, it.text, it.isSeparator, it.tabTarget) }
+            val showOriginal = codeChoiceDisplay == CodeChoiceDisplay.Original
+            panel.tabs.map { it.toAuxBarAction(showOriginal) }
         }
     }
 
-    /** Refresh the keyboard's configured auxiliary actions after returning to this window. */
-    fun refreshAuxBar() {
+    private fun refreshAuxBar() {
+        lastAuxActions = parseAuxActions(lastPanelData)
         applyAuxActions(lastAuxActions)
     }
 
     private fun applyAuxActions(actions: List<AuxBarAction>) {
-        currentKeyboard?.updateAuxBarActions(actions)
         val current = currentKeyboard
+        current?.updateAuxBarActions(actions)
+        current?.updatePinyinSelector(lastPanelData, FcitxDaemon.currentInputSession)
         val fallbackToPreedit = noConfigAuxBarFallbackActive &&
             currentKeyboardName == TextKeyboard.Name &&
             current?.auxBarPosition() == null
@@ -671,6 +685,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         oneShotLayerKey = null
         layerHistory.clear()
         noConfigAuxBarFallbackActive = false
+        currentKeyboard?.updatePinyinSelector(null, FcitxDaemon.currentInputSession)
         preeditEmpty = true
         candidateEmpty = true
         // Let updateCompositionState notify the active keyboard as well. Resetting
@@ -803,7 +818,10 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         // must not block on the fcitx thread to fetch it.
         lastPanelData = data
         val auxActions = parseAuxActions(data)
-        if (auxActions == lastAuxActions) return
+        if (auxActions == lastAuxActions) {
+            currentKeyboard?.updatePinyinSelector(data, FcitxDaemon.currentInputSession)
+            return
+        }
         lastAuxActions = auxActions
         applyAuxActions(auxActions)
     }
@@ -824,6 +842,8 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     }
 
     override fun onAttached() {
+        codeChoiceDisplayPreference.registerOnChangeListener(codeChoiceDisplayListener)
+        codeChoiceDisplay = codeChoiceDisplayPreference.getValue()
         IconThemeManager.addOnChangedListener(iconThemeListener)
         currentKeyboard?.let {
             it.keyActionListener = keyActionListener
@@ -837,7 +857,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         }
         applyPendingFontRefresh()
         viewTasks.post { applyPendingFontRefresh() }
-        applyAuxActions(lastAuxActions)
+        refreshAuxBar()
         notifyBarLayoutChanged()
         service.inputView?.requestBlurRefresh(retryFrames = 8)
     }
@@ -849,6 +869,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     }
 
     override fun onDetached() {
+        codeChoiceDisplayPreference.unregisterOnChangeListener(codeChoiceDisplayListener)
         IconThemeManager.removeOnChangedListener(iconThemeListener)
         currentKeyboard?.let {
             it.onDetach()

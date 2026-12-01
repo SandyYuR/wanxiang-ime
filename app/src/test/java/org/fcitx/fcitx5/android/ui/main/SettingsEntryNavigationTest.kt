@@ -3,8 +3,10 @@ package org.fcitx.fcitx5.android.ui.main
 
 import android.content.Intent
 import androidx.appcompat.view.menu.MenuItemImpl
+import androidx.navigation.fragment.FragmentNavigator
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.fragment.findNavController
+import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
@@ -16,11 +18,17 @@ import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.input.keyboard.CodeChoiceDisplay
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestDelegate
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestShadow
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.AdvancedSettingsFragment
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.CodeChoiceSettingsFragment
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.RimeSchemeUpdatesFragment
+import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupAction
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupFragment
+import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchIndex
@@ -108,6 +116,36 @@ class SettingsEntryNavigationTest {
         val indexed = SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.js_voice_plugins_title }
         assertEquals(JsVoicePluginsActivity::class.java, indexed.activityClass)
         assertEquals(listOf(R.string.settings_search_group_android, R.string.settings_group_convenience), indexed.pathRes)
+    }
+
+    @Test fun codeSelectorOpensFromTheThirdInputEntryWithDictionaryCodesByDefault() = page { activity, current ->
+        current().preferenceScreen.find(activity.getString(R.string.settings_group_input)).performClick()
+        val input = current() as SettingsGroupFragment
+        val title = activity.getString(R.string.code_choice_settings)
+        assertEquals(title, input.preferenceScreen.entries()[2].title)
+
+        val group = requireNotNull(SettingsGroupSpecs.find(SettingsGroupSpecs.ID_INPUT))
+        assertEquals(SettingsGroupAction.Route(SettingsRoute.CodeChoices), group.entries(activity)[2].action)
+        val destinations = input.findNavController().graph.filterIsInstance<FragmentNavigator.Destination>()
+        val selector = destinations.single { it.className == CodeChoiceSettingsFragment::class.java.name }
+        assertEquals(title, selector.label)
+
+        val displayKey = AppPrefs.getInstance().codeChoices.display.key
+        assertEquals("code_choice_display", displayKey)
+        assertFalse(displayKey in KeyboardGroupFragment.KEYS_BY_GROUP.getValue(KeyboardGroupFragment.GROUP_CANDIDATE))
+
+        val indexed = SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.code_choice_display }
+        assertEquals(SettingsRoute.CodeChoices, indexed.route)
+        assertEquals(R.string.code_choice_settings, indexed.pathRes.last())
+        assertEquals(displayKey, indexed.preferenceKey)
+
+        input.preferenceScreen.entries()[2].performClick()
+        val settings = current() as CodeChoiceSettingsFragment
+        val toolbar = settings.requireView().findViewById<MaterialToolbar>(R.id.toolbar)
+        assertEquals(title, toolbar.title)
+        val display = requireNotNull(settings.findPreference<ListPreference>(displayKey))
+        assertEquals(CodeChoiceDisplay.Converted.name, display.value)
+        assertEquals(activity.getString(R.string.code_choice_display_converted), display.entry)
     }
 
     @Test fun developerOpensFromAdvanced() = page { activity, current ->

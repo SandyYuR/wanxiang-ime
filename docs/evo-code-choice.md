@@ -1,15 +1,19 @@
 # EVO 编码选择对接
 
-内核契约：[Prism 公共编码选择](https://github.com/amzxyz/librime-evo/blob/dev/docs/code_choice.zh-CN.md)。
+内核契约见 [Prism 公共编码选择](https://github.com/amzxyz/librime-evo/blob/main/docs/code_choice.zh-CN.md)。
 
-Debug CI 每次 checkout librime-evo/main 的最新提交，固定 EVO Lua 与 EVO Octagram 插件版本，使用已校验 SDK
+Debug CI 从 EVO `main` 取源码。固定 EVO Lua 与 EVO Octagram 插件版本，使用已校验 SDK
 的 LevelDB、Marisa、yaml-cpp 依赖库（检查与 EVO gitlink 一致），从源码编译
 当前核心、内嵌 LuaJIT 与 Octagram。旧 SDK 的 librime、Lua、OpenCC 静态库不参与 EVO 链接。
 OpenCC 数据仍作为原有资源保留。SDK manifest 记录核心 commit/tree、插件 commit、
 Android 构建适配及依赖来源。通过真实最终链接探针后，交给 Gradle localRimeSdkDir。
 正式 Release 使用 `native/evo-release.lock.json` 锁定的 EVO 提交及两个插件提交；四 ABI 分别从源码编译并通过 `-PreleaseEvoSdkDir` 接入。CI 核对 SDK 来源、哈希、最终 APK 内的 EVO manifest 与实际链接输入，不允许旧内核回退。
 
-JNI 仅从 get_code_choices 获取 label、replacement 和原始输入区间，复制后 free。
+JNI 优先通过 `get_code_choice_details` 读取当前层的原始编码、区间、替换文本及可选显示别名。
+空闲资源预热时，Android 显式请求 `prewarm_schema_interruptible`，以内核保存的方案和设置准备编码筛选缓存。输入开始时取消进行中的可选预热，旧内核沿用它支持的预热接口。
+建立会话时仍调用 `prepare_code_choice_layers`，接手尚在预热中的资源，或在预热跳过时准备当前方案。
+方案或运行时设置切换时同步更新。普通按键只按当前输入范围读缓存。旧引擎沿用它支持的预热及查询接口。
+返回的数据在复制后通过对应的 free 接口释放。
 点击候选编码以当前快照的区间调用 select_code_choice，不创建影子输入；
 所有选择由 EVO 自己验证。旧外部引擎缺少接口时不显示选项。
 EVO Debug 和 Release 源码构建均要求头文件提供 `RIME_EVO_CODE_CHOICES`。
@@ -25,4 +29,14 @@ Android LuaJIT 交叉编译只构建 `libluajit.a` 及 VM 对象，不构建独�
 
 JNI action 4 的 Snapshot.handled 直接反映 select_code_choice 的返回值。无接口、越界或内核拒绝时返回 handled=false，仍读取并发布当前有效快照。Kotlin 的受保护选择入口仅在 ready && handled 时返回成功。负数标签 ID 不进入 JNI；原清除 action 7 的编号保留为拒绝操作，不再作为业务接口调用。
 
-后续公共选择器设计建议（尚未实现）：选择器为键盘布局的通用组件（code_choices），不按方案 ID 或拼音类型推导关系。布局决定是否显示及位置，当前引擎返回的选项决定是否有内容。可使用布局的 auto/on/off 策略，默认 auto；如需要方案推荐布局，可使用独立的布局提示字段而非把方案名称写死在选择器中。选择器只消费现有快照与动作 API，无额外内核配置。
+## 左侧拼音选择器
+
+布局编辑器的「辅助选择栏」可选「左侧拼音选择器」，按当前布局的宽度百分比占用左侧空间。普通与分体排列共用该组件设置。内置九键和 14 键默认启用侧栏，底行保留全宽，符号键位于侧栏下方。只要当前有可选编码，即使候选词都能在横栏显示，仍可打开候选下拉进行筛选。
+
+无输入时显示可滚动的符号列表，前四项默认为 `，`、`。`、`？`、`！`。符号列表可按布局编辑。组字时以引擎快照为准，显示返回的标签和顺序。没有返回选项时该列留空。点选共用下拉的 `postCandidateTabAction`，按原快照的会话、选项版本和编号校验。
+
+编码筛选从引擎返回的当前层开始。一次点选收窄实际输入，下一次刷新才显示该编码下的更小子集。所有方案使用同一个规则。方案仅在 Prism 中存在对应的真实编码时提供下一层。
+
+「输入与候选 → 编码筛选器 → 编码显示」可选「词库编码」（默认）或「输入编码」。词库编码优先使用内核返回的 `display_code`，例如 `nǐ`，没有别名时使用输入编码。输入编码使用内核返回的 `label`，例如 `ni9`。左侧、候选下拉和其他布局的辅助栏共用设置，两种显示方式提交相同的 `replacement`。
+
+布局 JSON 在 `__meta__.aux_bar` 中保存 `position: "left"`、`size_percent` 以及 `code_choices: { "symbols": [...], "full_width_bottom_row": true }`。启用 `full_width_bottom_row` 时，选择器只占用底行上方的空间。外框使用按键主题的圆角、描边或阴影。颜色默认跟随符号功能键，可在主题的 `keyRoleColors` 中用 `role.code_choices.altKeyBackgroundColor`、`role.code_choices.altKeyTextColor` 和 `role.code_choices.keyShadowColor` 单独覆盖。

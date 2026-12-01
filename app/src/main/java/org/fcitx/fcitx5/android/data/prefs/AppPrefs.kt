@@ -19,6 +19,7 @@ import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesOrientation
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesPosition
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode
+import org.fcitx.fcitx5.android.input.keyboard.CodeChoiceDisplay
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase
 import org.fcitx.fcitx5.android.input.keyboard.SpaceLongPressBehavior
 import org.fcitx.fcitx5.android.input.keyboard.SwipeSymbolDirection
@@ -526,6 +527,14 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         ).apply { register() }
     }
 
+    inner class CodeChoices : ManagedPreferenceCategory(R.string.code_choice_settings, sharedPreferences) {
+        val display = enumList(
+            R.string.code_choice_display,
+            "code_choice_display",
+            CodeChoiceDisplay.Converted
+        )
+    }
+
     inner class Candidates : ManagedPreferenceCategory(R.string.candidates_window, sharedPreferences) {
         val mode = enumList(
             R.string.show_candidates_window,
@@ -767,6 +776,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
     val keyboard = Keyboard().register()
     val textEditing = TextEditing().register()
     val candidates = Candidates().register()
+    val codeChoices = CodeChoices().register()
     val clipboard = Clipboard().register()
     val symbols = Symbols().register()
     val advanced = Advanced().register()
@@ -812,6 +822,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                 keyboard,
                 textEditing,
                 candidates,
+                codeChoices,
                 clipboard
             ).forEach { category ->
                 category.managedPreferences.forEach {

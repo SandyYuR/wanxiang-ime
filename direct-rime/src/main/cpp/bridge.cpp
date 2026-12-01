@@ -36,7 +36,7 @@ jmethodID rawInputConstructor = nullptr;
 jclass errorClass = nullptr;
 jmethodID errorConstructor = nullptr;
 constexpr auto snapshotSignature =
-    "(JJJZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;ZIZI[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;[Ljava/lang/String;JJII)V";
+    "(JJJZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;ZIZI[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;[Ljava/lang/String;JJII[Ljava/lang/String;)V";
 jobject newSnapshot(JNIEnv* env, const direct_rime::Snapshot& s) {
     // NewString copies its UTF-16 input before returning, so all presentation
     // fields can share one grow-only conversion buffer within this snapshot.
@@ -65,6 +65,8 @@ jobject newSnapshot(JNIEnv* env, const direct_rime::Snapshot& s) {
     if (!comments) return nullptr;
     LocalRef<jobjectArray> tabs(env, strings(env, s.tabs, decoded));
     if (!tabs) return nullptr;
+    LocalRef<jobjectArray> tabAliases(env, strings(env, s.tabAliases, decoded));
+    if (!tabAliases) return nullptr;
     LocalRef<jstring> schema(env, string(env, s.schema, decoded));
     if (!schema) return nullptr;
     LocalRef<jstring> schemaName(env, string(env, s.schemaName, decoded));
@@ -79,7 +81,7 @@ jobject newSnapshot(JNIEnv* env, const direct_rime::Snapshot& s) {
         static_cast<jboolean>(s.lastPage), static_cast<jint>(s.cursor), candidates.get(),
         comments.get(), tabs.get(), schemaName.get(), static_cast<jint>(s.highlighted), preview.get(), labels.get(),
         static_cast<jlong>(s.inputStatistics), static_cast<jlong>(s.tabsRevision),
-        static_cast<jint>(s.selStart), static_cast<jint>(s.selEnd));
+        static_cast<jint>(s.selStart), static_cast<jint>(s.selEnd), tabAliases.get());
 #if INPUT_DIAGNOSTICS
     trace.finish();
 #endif
@@ -321,8 +323,31 @@ extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(schemaEntries)(JNIEnv* env,
 extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(options)(JNIEnv* env, jobject) {
     try { return strings(env, instance().options()); } catch (const std::exception& e) { error(env, e); return nullptr; }
 }
-extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(prewarmAssets)(JNIEnv* env, jobject) {
-    try { return strings(env, instance().prewarmAssets()); } catch (const std::exception& e) { error(env, e); return nullptr; }
+extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(prewarmAssets)(
+    JNIEnv* env, jobject, jboolean codeChoices, jobject cancelled) {
+    struct Cancellation {
+        JNIEnv* env;
+        jobject token;
+        jmethodID get;
+    };
+    try {
+        jclass type = env->GetObjectClass(cancelled);
+        if (!type) return nullptr;
+        jmethodID get = env->GetMethodID(type, "get", "()Z");
+        env->DeleteLocalRef(type);
+        if (!get) return nullptr;
+        Cancellation cancellation{env, cancelled, get};
+        auto check = [](void* userdata) -> Bool {
+            const auto& state = *static_cast<const Cancellation*>(userdata);
+            return state.env->CallBooleanMethod(state.token, state.get) == JNI_TRUE ||
+                   state.env->ExceptionCheck();
+        };
+        auto paths = instance().prewarmAssets(codeChoices, check, &cancellation);
+        return env->ExceptionCheck() ? nullptr : strings(env, paths);
+    } catch (const std::exception& e) {
+        error(env, e);
+        return nullptr;
+    }
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(releasePrewarm)(JNIEnv* env, jobject) {
     try { instance().releasePrewarm(); } catch (const std::exception& e) { error(env, e); }

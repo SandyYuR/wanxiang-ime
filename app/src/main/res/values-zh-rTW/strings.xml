@@ -336,6 +336,10 @@
     <string name="space_bar_password_hint">（密碼輸入）</string>
     <string name="show_lang_switch_key">顯示方案切換鍵</string>
     <string name="horizontal_candidate_style">橫向候選詞樣式</string>
+    <string name="code_choice_settings">編碼篩選器</string>
+    <string name="code_choice_display">編碼顯示</string>
+    <string name="code_choice_display_original">輸入編碼</string>
+    <string name="code_choice_display_converted">詞庫編碼</string>
     <string name="horizontal_candidate_never_fill">從不填充寬度</string>
     <string name="horizontal_candidate_auto_fill">按需填充寬度</string>
     <string name="horizontal_candidate_always_fill">總是填充寬度</string>
@@ -1020,6 +1024,9 @@
     <string name="text_keyboard_layout_aux_bar_none">無</string>
     <string name="text_keyboard_layout_aux_bar_position">位置</string>
     <string name="text_keyboard_layout_aux_bar_size_percent">寬度 / 高度</string>
+    <string name="text_keyboard_layout_pinyin_selector_left">左側拼音選擇器</string>
+    <string name="text_keyboard_layout_pinyin_selector_symbols">無輸入時顯示的符號（用空格分隔）</string>
+    <string name="text_keyboard_layout_pinyin_selector_full_width_bottom_row">底列保留完整寬度</string>
     <string name="text_keyboard_layout_aux_bar_left">左側</string>
     <string name="text_keyboard_layout_aux_bar_right">右側</string>
     <string name="text_keyboard_layout_aux_bar_top">頂部</string>
@@ -1045,7 +1052,7 @@
     <string name="settings_home_category_daily">日常調整</string>
     <string name="settings_home_category_more">按需進入</string>
     <string name="settings_group_input">輸入與候選</string>
-    <string name="settings_group_input_summary">候選列、候選視窗與語音輸入</string>
+    <string name="settings_group_input_summary">候選列、候選視窗、編碼篩選器與語音輸入</string>
     <string name="settings_group_keyboard">鍵盤</string>
     <string name="settings_group_keyboard_summary">按鍵和工具列設定、鍵盤佈局自訂</string>
     <string name="settings_group_appearance">外觀</string>

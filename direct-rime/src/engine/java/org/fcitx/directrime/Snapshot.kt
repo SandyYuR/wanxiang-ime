@@ -1,5 +1,7 @@
 package org.fcitx.directrime
 
+import java.util.concurrent.atomic.AtomicBoolean
+
 /**
  * Constructor is the batched JNI boundary; cursor and selection are UTF-8 byte offsets from librime.
  * Display arrays are producer-owned, read-only values and may be shared across snapshots.
@@ -29,7 +31,8 @@ class Snapshot(
     /** Changes when a selectable code's label, raw range or replacement changes. */
     val tabsRevision: Long = 0L,
     val selStartBytes: Int = 0,
-    val selEndBytes: Int = 0
+    val selEndBytes: Int = 0,
+    val tabAliases: Array<String> = emptyArray(),
 ) {
     companion object {
         /** JNI has compared all display fields. Keep prior snapshots immutable and never replay their commit. */
@@ -38,7 +41,8 @@ class Snapshot(
             previous.preedit, previous.schema, previous.ascii, previous.page, previous.lastPage,
             previous.cursorBytes, previous.candidates, previous.comments, previous.tabs,
             previous.schemaName, previous.highlighted, previous.preview, previous.labels,
-            inputStatistics, previous.tabsRevision, previous.selStartBytes, previous.selEndBytes
+            inputStatistics, previous.tabsRevision, previous.selStartBytes, previous.selEndBytes,
+            previous.tabAliases,
         )
     }
 
@@ -59,7 +63,8 @@ class Snapshot(
         schemaName == previous.schemaName && ascii == previous.ascii && page == previous.page &&
         lastPage == previous.lastPage && highlighted == previous.highlighted && preview == previous.preview &&
         candidates.contentEquals(previous.candidates) && comments.contentEquals(previous.comments) &&
-        labels.contentEquals(previous.labels) && tabs.contentEquals(previous.tabs)
+        labels.contentEquals(previous.labels) && tabs.contentEquals(previous.tabs) &&
+        tabAliases.contentEquals(previous.tabAliases)
 
     val ready get() = gate == 0
     val cursorUtf16: Int get() = utf16Offset(cursorBytes)
@@ -135,7 +140,7 @@ internal object Native {
     external fun runtimeSetting(schema: String, group: String): Array<String>
     external fun selectRuntimeSetting(schema: String, group: String, values: Array<String>): Boolean
     /** Actual read-only resource paths from the core, before any input session. */
-    external fun prewarmAssets(): Array<String>
+    external fun prewarmAssets(codeChoices: Boolean, cancelled: AtomicBoolean): Array<String>
     external fun releasePrewarm()
     /** Whether the loaded API provides native candidate editing. */
     external fun candidateEditAvailable(): Boolean

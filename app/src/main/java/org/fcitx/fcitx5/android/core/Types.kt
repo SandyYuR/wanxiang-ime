@@ -243,8 +243,15 @@ data class CandidateAction(
     val icon: String,
     val isCheckable: Boolean,
     val isChecked: Boolean,
-    val tabTarget: CandidateTabActionTarget? = null
+    val tabTarget: CandidateTabActionTarget? = null,
+    val convertedCode: String = "",
 )
+
+internal fun CandidateAction.codeChoiceLabel(showOriginalCode: Boolean): String =
+    if (showOriginalCode) text else convertedCode.ifBlank { text }
+
+internal fun Array<CandidateAction>.hasCodeChoices(): Boolean =
+    any { !it.isSeparator && it.tabTarget != null }
 
 data class AuxBarAction(
     val id: Int,
@@ -252,3 +259,6 @@ data class AuxBarAction(
     val isSeparator: Boolean = false,
     val tabTarget: CandidateTabActionTarget? = null
 )
+
+internal fun CandidateAction.toAuxBarAction(showOriginalCode: Boolean): AuxBarAction =
+    AuxBarAction(id, codeChoiceLabel(showOriginalCode), isSeparator, tabTarget)
