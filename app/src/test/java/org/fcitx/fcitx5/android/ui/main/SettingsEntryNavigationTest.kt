@@ -2,7 +2,17 @@
 package org.fcitx.fcitx5.android.ui.main
 
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.view.menu.MenuItemImpl
+import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.navigation.fragment.FragmentNavigator
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.fragment.findNavController
@@ -11,6 +21,7 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
 import com.google.android.material.appbar.MaterialToolbar
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -29,6 +40,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.RimeSchemeUpdatesFragm
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupAction
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
+import org.fcitx.fcitx5.android.ui.main.settings.im.InputMethodConfigFragment
 import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchIndex
@@ -43,9 +55,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [23, 35], application = FcitxApplication::class,
+@Config(sdk = [28, 35], application = FcitxApplication::class,
     shadows = [EditorApplicationShadow::class, FcitxDaemonTestShadow::class])
 class SettingsEntryNavigationTest {
     @Before fun prepareDaemon() { FcitxDaemonTestShadow.install(SettingsNavigationDaemonDelegate()) }
@@ -82,6 +95,92 @@ class SettingsEntryNavigationTest {
         val more = home.preferenceScreen.find(activity.getString(R.string.settings_home_category_more)) as PreferenceGroup
         assertEquals(activity.getString(R.string.about), more.entries().last().title)
         assertFalse(more.entries().any { it.title == activity.getString(R.string.faq) || it.title == activity.getString(R.string.developer) })
+    }
+
+    @Test fun rimeMaintenanceFloatsOnTheSettingsHomeAndRunsTheExistingActions() {
+        val pending = CompletableDeferred<Unit>()
+        val daemon = SettingsNavigationDaemonDelegate(pending)
+        FcitxDaemonTestShadow.install(daemon)
+        page { activity, current ->
+            val home = current()
+            val root = home.requireView()
+            val actions = root.findViewById<View>(R.id.settings_home_rime_actions)
+            val deploy = root.findViewById<LinearLayout>(R.id.settings_rime_redeploy)
+            val sync = root.findViewById<LinearLayout>(R.id.settings_rime_sync)
+            val deployCircle = root.findViewById<FrameLayout>(R.id.settings_rime_redeploy_circle)
+            val syncCircle = root.findViewById<FrameLayout>(R.id.settings_rime_sync_circle)
+            val deployIcon = root.findViewById<ImageView>(R.id.settings_rime_redeploy_icon)
+            val syncIcon = root.findViewById<ImageView>(R.id.settings_rime_sync_icon)
+            val deployLabel = root.findViewById<TextView>(R.id.settings_rime_redeploy_label)
+            val syncLabel = root.findViewById<TextView>(R.id.settings_rime_sync_label)
+            val palette = SettingsHomeRimeActionStyle.resolve(activity)
+            val deployLayers = deployCircle.background as LayerDrawable
+            val syncLayers = syncCircle.background as LayerDrawable
+
+            assertEquals(Gravity.BOTTOM or Gravity.END, (actions.layoutParams as CoordinatorLayout.LayoutParams).gravity)
+            assertEquals(LinearLayout.VERTICAL, deploy.orientation)
+            assertEquals(LinearLayout.VERTICAL, sync.orientation)
+            assertEquals(0, deploy.indexOfChild(deployCircle))
+            assertEquals(1, deploy.indexOfChild(deployLabel))
+            assertEquals(0, sync.indexOfChild(syncCircle))
+            assertEquals(1, sync.indexOfChild(syncLabel))
+            val circleSize = activity.resources.getDimensionPixelSize(R.dimen.settings_home_rime_action_diameter)
+            val iconSize = activity.resources.getDimensionPixelSize(R.dimen.settings_home_rime_action_icon_size)
+            for (circle in listOf(deployCircle, syncCircle)) {
+                assertEquals(circleSize, circle.layoutParams.width)
+                assertEquals(circleSize, circle.layoutParams.height)
+            }
+            for (icon in listOf(deployIcon, syncIcon)) {
+                assertEquals(iconSize, icon.layoutParams.width)
+                assertEquals(iconSize, icon.layoutParams.height)
+            }
+            assertEquals(sync.minimumWidth, deploy.minimumWidth)
+            assertTrue(deploy.minimumWidth >= circleSize)
+            assertEquals(syncLabel.textSize, deployLabel.textSize, 0f)
+            assertEquals(3, deployLayers.numberOfLayers)
+            assertEquals(3, syncLayers.numberOfLayers)
+            assertEquals(GradientDrawable.OVAL, (deployLayers.getDrawable(0) as GradientDrawable).shape)
+            assertEquals(GradientDrawable.OVAL, (syncLayers.getDrawable(0) as GradientDrawable).shape)
+            assertEquals(palette.onPrimary, deployIcon.imageTintList?.defaultColor)
+            assertEquals(palette.primary, syncIcon.imageTintList?.defaultColor)
+            assertEquals(palette.primary, deployLabel.currentTextColor)
+            assertEquals(palette.syncLabel, syncLabel.currentTextColor)
+            assertEquals(activity.getString(R.string.settings_home_action_deploy), deployLabel.text.toString())
+            assertEquals(activity.getString(R.string.settings_home_action_sync), syncLabel.text.toString())
+            assertEquals(activity.getString(R.string.settings_home_action_deploy), deploy.contentDescription.toString())
+            assertEquals(activity.getString(R.string.settings_home_action_sync), sync.contentDescription.toString())
+            assertTrue(deploy.isClickable)
+            assertTrue(sync.isClickable)
+
+            val indexed = SettingsSearchIndex.entries(activity)
+            assertEquals(deploy.id, indexed.single { it.titleRes == R.string.reload_config }.homeActionId)
+            assertEquals(sync.id, indexed.single { it.titleRes == R.string.rime_sync_user_dictionary }.homeActionId)
+
+            deploy.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("rime" to "deploy"), daemon.maintenanceCalls)
+            assertFalse(deploy.isEnabled)
+            assertFalse(sync.isEnabled)
+
+            sync.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("rime" to "deploy"), daemon.maintenanceCalls)
+
+            pending.complete(Unit)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(sync.isEnabled)
+            sync.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("rime" to "deploy", "rime" to "sync"), daemon.maintenanceCalls)
+
+            val engineGroup = home.preferenceScreen.find(
+                activity.getString(R.string.settings_home_category_rime_engine),
+            ) as PreferenceGroup
+            engineGroup.entries().single { it.title == activity.getString(R.string.rime_settings) }.performClick()
+            val engineSettings = current() as InputMethodConfigFragment
+            assertEquals("rime", engineSettings.args.uniqueName)
+            assertNull(engineSettings.requireView().findViewById<View>(R.id.settings_home_rime_actions))
+        }
     }
 
     @Test fun aboutOpensFromHomeAndFaqFollowsTheGuideAndOpensItsUrl() = page { activity, current ->
@@ -229,10 +328,26 @@ class SettingsEntryNavigationTest {
 }
 
 /** Navigation and entry placement do not require starting a native input engine. */
-private class SettingsNavigationDaemonDelegate : FcitxDaemonTestDelegate {
+private class SettingsNavigationDaemonDelegate(
+    private val maintenanceCompletion: CompletableDeferred<Unit>? = null,
+) : FcitxDaemonTestDelegate {
+    val maintenanceCalls = mutableListOf<Pair<String, String>>()
+    private val maintenanceApi = Proxy.newProxyInstance(
+        FcitxAPI::class.java.classLoader, arrayOf(FcitxAPI::class.java)
+    ) { _, method, args ->
+        check(method.name == "setAddonSubConfig") { "Unexpected engine call: ${method.name}" }
+        maintenanceCalls += (args[0] as String) to (args[1] as String)
+        Unit
+    } as FcitxAPI
+
     override fun connect(name: String): FcitxConnection = object : FcitxConnection {
         override fun <T> runImmediately(block: suspend FcitxAPI.() -> T): T = error("Unexpected engine read")
-        override suspend fun <T> runOnReady(block: suspend FcitxAPI.() -> T): T = awaitCancellation()
+        override suspend fun <T> runOnReady(block: suspend FcitxAPI.() -> T): T {
+            if (!name.startsWith("settings-addon-action-")) awaitCancellation()
+            val result = block(maintenanceApi)
+            maintenanceCompletion?.await()
+            return result
+        }
         override fun runIfReady(block: suspend FcitxAPI.() -> Unit) {}
         override val lifecycleScope = CoroutineScope(Dispatchers.Unconfined)
     }

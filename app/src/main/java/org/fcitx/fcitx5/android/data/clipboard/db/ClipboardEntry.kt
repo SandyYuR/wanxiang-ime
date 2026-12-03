@@ -9,11 +9,15 @@ import android.content.ClipDescription
 import android.os.Build
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import org.fcitx.fcitx5.android.common.ClipboardMetadata
 import org.fcitx.fcitx5.android.utils.timestamp
 
-@Entity(tableName = ClipboardEntry.TABLE_NAME)
+@Entity(
+    tableName = ClipboardEntry.TABLE_NAME,
+    indices = [Index(value = ["folderId", "deleted"])]
+)
 data class ClipboardEntry(
     @PrimaryKey(autoGenerate = true)
     val id: Int = 0,
@@ -32,7 +36,9 @@ data class ClipboardEntry(
     @ColumnInfo(defaultValue = "0")
     val deleted: Boolean = false,
     @ColumnInfo(defaultValue = "0")
-    val sensitive: Boolean = false
+    val sensitive: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val folderId: Int = ClipboardFolder.HISTORY_ID
 ) {
     companion object {
         const val BULLET = "•"
@@ -57,19 +63,11 @@ data class ClipboardEntry(
             val str = item.text?.toString()
                 ?: item.uri?.toString()
                 ?: return null
-            val sensitive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                desc.extras?.getBoolean(IS_SENSITIVE) ?: false
-            } else {
-                false
-            }
-            val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                desc.extras?.getString(ClipboardMetadata.EXTRA_SOURCE)
-                    ?.takeIf { it == SOURCE_REMOTE }
-                    ?: SOURCE_LOCAL
-            } else {
-                SOURCE_LOCAL
-            }
-            val originalRootUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && source == SOURCE_REMOTE) {
+            val sensitive = desc.extras?.getBoolean(IS_SENSITIVE) ?: false
+            val source = desc.extras?.getString(ClipboardMetadata.EXTRA_SOURCE)
+                ?.takeIf { it == SOURCE_REMOTE }
+                ?: SOURCE_LOCAL
+            val originalRootUri = if (source == SOURCE_REMOTE) {
                 desc.extras?.getString(ClipboardMetadata.EXTRA_REMOTE_ROOT_URI).orEmpty()
             } else {
                 ""
@@ -85,6 +83,8 @@ data class ClipboardEntry(
             )
         }
     }
+
+    fun isFavorite(): Boolean = folderId != ClipboardFolder.HISTORY_ID
 
     fun isUriEntry(): Boolean {
         return text.startsWith("content://") || text.startsWith("file://")

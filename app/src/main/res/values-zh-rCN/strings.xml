@@ -48,6 +48,10 @@
     <string name="whether_import_dict">您想导入这个词库吗？</string>
     <string name="import_">导入</string>
     <string name="synced">已同步！</string>
+    <string name="rime_deployment_succeeded">部署完成</string>
+    <string name="rime_deployment_partial">部分方案部署失败，已部署的方案仍可使用。请查看实时日志。</string>
+    <string name="rime_user_dictionary_sync_succeeded">用户词典同步完成</string>
+    <string name="rime_user_dictionary_sync_failed">用户词典同步失败</string>
     <string name="loading">加载中</string>
     <string name="qr_image_decode_progress">正在解码二维码 %1$d/%2$d…</string>
     <string name="clipboard_listening">记录剪贴板历史</string>
@@ -93,16 +97,16 @@
     <string name="text_editing">文本编辑</string>
     <string name="text_editing_style">文本编辑风格</string>
     <string name="text_editing_style_default">默认风格</string>
-    <string name="text_editing_style_foxy_swipe">Foxy滑动风格</string>
-    <string name="text_editing_cursor_step">Foxy 光标移动步长</string>
-    <string name="text_editing_cursor_long_press_delay">Foxy 长按选取延迟</string>
+    <string name="text_editing_style_foxy_swipe">触控板</string>
+    <string name="text_editing_cursor_step">光标移动步长</string>
+    <string name="text_editing_cursor_long_press_delay">长按选取延迟</string>
     <string name="text_editing_cursor_prompt_move">触控板移动提示</string>
     <string name="text_editing_cursor_prompt_long_press">触控板长按提示</string>
     <string name="text_editing_cursor_prompt_selecting">触控板选取中提示</string>
     <string name="text_editing_cursor_prompt_release_selection">触控板结束选取提示</string>
     <string name="text_editing_prompt_default">留空则使用内置提示文字</string>
-    <string name="text_editing_edit_layout">编辑 Foxy 底部布局</string>
-    <string name="text_editing_edit_layout_summary">在键盘自定义中编辑 text_editor 布局</string>
+    <string name="text_editing_edit_layout">编辑底部按键</string>
+    <string name="text_editing_edit_layout_summary">在键盘自定义中调整文本编辑按键</string>
     <string name="text_keyboard_layout_copy_source_text_editor">text_editor（文本编辑）</string>
     <string name="text_editing_abc">ABC</string>
     <string name="text_editing_select_all_short">全选</string>
@@ -121,6 +125,19 @@
     <string name="clipboard_category_local">本地</string>
     <string name="clipboard_category_media">媒体</string>
     <string name="clipboard_category_remote">其他设备</string>
+    <string name="clipboard_pin">置顶</string>
+    <string name="clipboard_unpin">取消置顶</string>
+    <string name="clipboard_save_to_folder">添加收藏到</string>
+    <string name="clipboard_move_to_folder">移到分类</string>
+    <string name="clipboard_move_to_named_folder">移到「%1$s」</string>
+    <string name="clipboard_new_folder">新建分类</string>
+    <string name="clipboard_rename_folder">重命名分类</string>
+    <string name="clipboard_delete_folder_keep_items">删除分类并保留条目</string>
+    <string name="clipboard_folder_name">分类名称</string>
+    <string name="clipboard_folder_name_required">请输入分类名称</string>
+    <string name="clipboard_folder_name_used">这个分类名称已使用</string>
+    <string name="clipboard_empty_favorites">长按剪贴板条目即可添加到收藏。</string>
+    <string name="clipboard_saved_to_folder">已收藏</string>
     <string name="clipboard_entry_file">文件</string>
     <string name="clipboard_entry_file_named">文件 · %1$s</string>
     <string name="clear">清空</string>
@@ -273,7 +290,6 @@
     <string name="skip">跳过</string>
     <string name="none">无</string>
     <string name="theme_migrated">主题已迁移到当前版本</string>
-    <string name="keep_keyboard_letters_uppercase">键盘字母保持大写</string>
     <string name="choose_input_method">选择输入法</string>
     <string name="rime_schema_menu">Rime 方案选单</string>
     <string name="rime_runtime_settings">方案设置</string>
@@ -530,7 +546,7 @@
     <string name="restart_notify_msg">应用已被重启，点击此处打开</string>
     <string name="i_do_not_need_it">我不需要</string>
     <string name="grant_permission">授予权限</string>
-    <string name="clear_clp_db_confirm">剪贴板数据库将会被完全清空，包括已置顶的条目。继续吗？</string>
+    <string name="clear_clp_db_confirm">要清空剪贴板数据库吗？置顶条目和收藏夹也会删除。</string>
     <string name="expand_keypress_area">将按键范围扩展至边缘</string>
     <string name="update_table">更新码表</string>
     <string name="update_storage_permission_denied">存储权限被拒绝</string>
@@ -632,8 +648,10 @@
     <string name="emoji_skin_tone_type_6">🏿 深肤色 (Type-6)</string>
     <string name="hide_unsupported_emojis">隐藏不支持的表情</string>
     <string name="symbol_panel_style">符号面板风格</string>
-    <string name="symbol_panel_style_sidebar">左侧分组栏（Foxy 风格）</string>
-    <string name="symbol_panel_style_bottom_bar">底部栏（Gboard 风格）</string>
+    <string name="symbol_panel_style_sidebar">左侧</string>
+    <string name="symbol_panel_style_bottom_bar">底栏</string>
+    <string name="symbol_recent_frequency">最近使用的符号调频</string>
+    <string name="symbol_recent_frequency_summary">开启后按使用次数排序，关闭后按最近使用时间排序。</string>
     <string name="key_border_stroke">启用按键边框描边</string>
     <string name="special_key_oval_shape">使用 Gboard 风格的操作按键</string>
 
@@ -717,7 +735,7 @@
     <string name="text_keyboard_layout_key_type_numpad">小键盘数字键</string>
     <string name="text_keyboard_layout_key_type_mini_space">小空格键</string>
     <string name="text_keyboard_layout_key_type_placeholder">占位键</string>
-    <string name="text_keyboard_layout_key_type_placeholder_helper">这个键不响应点击、长按和滑动，只占位置。主副字符都留空、并关闭自定义颜色，它就是键盘上一块完全看不见的空白；填了字符或打开自定义颜色则是纯装饰键（依然点不动）。</string>
+    <string name="text_keyboard_layout_key_type_placeholder_helper">占位键默认只占位置，也可以配置宏动作。主副字符均留空并关闭自定义颜色时，键面完全不可见。</string>
     <string name="text_keyboard_layout_placeholder_custom_color">自定义颜色</string>
     <string name="text_keyboard_layout_key_label_placeholder">·</string>
     <string name="text_keyboard_layout_key_type_macro">宏键</string>
@@ -755,11 +773,6 @@
     <string name="text_keyboard_layout_key_color_monet_unavailable">当前设备不支持 Monet 动态颜色</string>
     <string name="text_keyboard_layout_layout_name">布局名称</string>
     <string name="text_keyboard_layout_layout_name_hint">例如：rime、pinyin</string>
-    <string name="numeric_layout_override_title">数字键盘布局</string>
-    <string name="numeric_layout_override_builtin">内置数字键盘</string>
-    <string name="numeric_layout_override_unavailable">%1$s（当前配置中不可用）</string>
-    <string name="numeric_layout_override_auto">自动（跟随键盘布局）</string>
-    <string name="numeric_layout_override_auto_summary">自动：%1$s</string>
     <string name="text_keyboard_layout_copy_from">从现有布局复制</string>
     <string name="text_keyboard_layout_name_empty">布局名称不能为空</string>
     <string name="text_keyboard_layout_delete_key_confirm">删除这个按键？</string>
@@ -898,6 +911,13 @@
     <string name="fontset_sample_comment">注释示例</string>
     <string name="picker_category_fullwidth">全角</string>
     <string name="symbol_panel_recent">最近</string>
+    <string name="symbol_panel_width_full_short">全</string>
+    <string name="symbol_panel_width_half_short">半</string>
+    <string name="symbol_panel_width_mixed_short">混</string>
+    <string name="symbol_panel_width_full">全角</string>
+    <string name="symbol_panel_width_half">半角</string>
+    <string name="symbol_panel_width_mixed">混合全角和半角</string>
+    <string name="symbol_panel_width_key">%1$s，%2$s</string>
     <string name="symbol_catalog_symbols_title">自定义符号数据</string>
     <string name="symbol_catalog_emoji_title">自定义表情数据</string>
     <string name="symbol_catalog_kaomoji_title">自定义颜文字数据</string>
@@ -1089,7 +1109,7 @@
 
     <!-- 设置首页分组 -->
     <string name="settings_home_category_rime_engine">中州韵引擎</string>
-    <string name="settings_home_rime_engine_summary">引擎变体、部署与用户词典</string>
+    <string name="settings_home_rime_engine_summary">引擎变体与用户词典</string>
     <string name="settings_home_input_schemes_summary">启用方案，设置拼写、辅助码等</string>
     <string name="settings_home_rime_scheme_updates_summary">万象更新与自定义方案更新</string>
     <string name="settings_home_category_daily">日常调整</string>
@@ -1338,6 +1358,5 @@
     <string name="keyboard_font_choose_type">选择字体</string>
     <string name="settings_rime_section_engine">引擎与方案</string>
     <string name="settings_rime_section_data">数据管理</string>
-    <string name="settings_rime_section_maintenance">维护</string>
     <string name="rime_schema_switching">方案切换中</string>
 </resources>

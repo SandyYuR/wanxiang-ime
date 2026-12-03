@@ -18,9 +18,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -129,6 +131,9 @@ class SymbolPanelUi(
         const val TAB_PADDING_H_DP = 12
 
         const val GRID_ITEM_HEIGHT_DP = 40
+        const val SYMBOL_ITEM = 0
+        const val RECENT_SYMBOL_ITEM = 1
+        const val WIDTH_MARK_SIZE_SP = 9f
 
         /** 每个面板保留最近十行记录，颜文字面板也按单列计算。 */
         const val RECENT_ROWS = 10
@@ -143,7 +148,9 @@ class SymbolPanelUi(
         val FullWidthDigitRange = '０'.code..'９'.code
     }
 
-    private val stylePref = AppPrefs.getInstance().symbols.symbolPanelStyle
+    private val symbolPrefs = AppPrefs.getInstance().symbols
+    private val stylePref = symbolPrefs.symbolPanelStyle
+    private val recentSymbolFrequency by symbolPrefs.recentSymbolFrequency
     private val utilityKeyUpdates = mutableListOf<() -> Unit>()
     private val iconThemeChangeListener = IconThemeManager.OnIconThemeChangeListener {
         refreshThemedIcons()
@@ -159,7 +166,10 @@ class SymbolPanelUi(
      */
     private var catalog: SymbolCatalog = SymbolCatalog(emptyList(), multiLine = false)
 
-    private val recentlyUsed = RecentlyUsed(catalogType.recentKey, columns * RECENT_ROWS)
+    private val recentlyUsed = RecentlyUsed(
+        catalogType.recentKey, columns * RECENT_ROWS,
+        trackFrequency = catalogType == SymbolCatalogType.Symbols
+    )
 
     private var groups: List<SymbolGroup> = emptyList()
     private var selectedIndex = 0
@@ -178,9 +188,11 @@ class SymbolPanelUi(
         border = KeyDef.Appearance.Border.Default
     )
 
+    private data class GridPage(val items: List<String>, val showWidth: Boolean = false)
+
     private val gridAdapter = object : RecyclerView.Adapter<GridHolder>() {
 
-        var items: List<String> = emptyList()
+        var page = GridPage(emptyList())
             set(value) {
                 if (field == value) return
                 field = value
@@ -188,10 +200,13 @@ class SymbolPanelUi(
                 notifyDataSetChanged()
             }
 
-        override fun getItemCount() = items.size
+        override fun getItemCount() = page.items.size
+
+        override fun getItemViewType(position: Int) = if (page.showWidth) RECENT_SYMBOL_ITEM else SYMBOL_ITEM
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): GridHolder {
-            val keyView = TextKeyView(ctx, theme, keyAppearance)
+            val keyView = if (viewType == RECENT_SYMBOL_ITEM) RecentSymbolKey(ctx, theme, keyAppearance)
+                else TextKeyView(ctx, theme, keyAppearance)
             keyView.id = View.generateViewId()
             keyView.layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, gridItemHeight
@@ -200,7 +215,47 @@ class SymbolPanelUi(
         }
 
         override fun onBindViewHolder(holder: GridHolder, position: Int) {
-            holder.bind(items[position])
+            holder.bind(page.items[position])
+        }
+    }
+
+    private class RecentSymbolKey(ctx: Context, theme: Theme, def: KeyDef.Appearance.Text) :
+        TextKeyView(ctx, theme, def) {
+        private val widthMark = TextView(ctx).apply {
+            id = View.generateViewId()
+            includeFontPadding = false
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setSingleLine(true)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, WIDTH_MARK_SIZE_SP)
+            setTextColor(resolveAltTextColor(theme.altKeyTextColor))
+        }
+
+        init {
+            val params = ConstraintLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                leftToLeft = ConstraintLayout.LayoutParams.PARENT_ID
+                bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+                leftMargin = cornerLabelHorizontalSafeInset
+                bottomMargin = cornerLabelTopSafeInset
+            }
+            appearanceView.addView(widthMark, params)
+        }
+
+        override fun updateTheme(newTheme: Theme) {
+            super.updateTheme(newTheme)
+            widthMark.setTextColor(resolveAltTextColor(newTheme.altKeyTextColor))
+        }
+
+        fun bindWidth(text: String) {
+            val width = SymbolWidth.of(text)
+            widthMark.setText(width.mark)
+            contentDescription = context.getString(
+                R.string.symbol_panel_width_key, text, context.getString(width.description)
+            )
         }
     }
 
@@ -210,6 +265,7 @@ class SymbolPanelUi(
         fun bind(raw: String) {
             val text = policy.transform(raw)
             keyView.mainText.text = text
+            (keyView as? RecentSymbolKey)?.bindWidth(text)
             keyView.mainText.setTextSize(
                 TypedValue.COMPLEX_UNIT_SP,
                 FontProviders.getFontSize("key_main_font", textSize)
@@ -628,7 +684,6 @@ class SymbolPanelUi(
         val configuration = ctx.resources.configuration
         val appearanceChanged = nextFont != fontGeneration || appearanceConfiguration != configuration
         val filterChanged = catalog !== nextCatalog || filterKey != nextKey || appearanceChanged
-        val oldCatalogIndex = selectedIndex - if (hasRecent) 1 else 0
         if (filterChanged) {
             catalog = nextCatalog
             filterKey = nextKey
@@ -637,27 +692,35 @@ class SymbolPanelUi(
                 if (filtered.isEmpty()) null else SymbolGroup(group.name, filtered)
             }
         }
-        val recent = recentlyUsed.items.filter(policy::filter)
-        val nextGroups = if (recent.isEmpty()) filteredGroups else
-            listOf(SymbolGroup(ctx.getString(R.string.symbol_panel_recent), recent)) + filteredGroups
-        val nextHasRecent = recent.isNotEmpty()
-        if (groups != nextGroups) {
-            val wasEmpty = groups.isEmpty()
-            groups = nextGroups
-            // Adding/removing the recent tab must not select a different catalog group.
-            selectedIndex = (if (wasEmpty) 0 else oldCatalogIndex + if (nextHasRecent) 1 else 0)
-                .coerceIn(0, (groups.size - 1).coerceAtLeast(0))
-            hasRecent = nextHasRecent
-            @Suppress("NotifyDataSetChanged")
-            sidebarAdapter.notifyDataSetChanged()
-            applySelectedGroup()
-        }
+        updateGroups()
         if (filterChanged) {
             @Suppress("NotifyDataSetChanged")
             gridAdapter.notifyDataSetChanged() // also applies skin-tone and font-only changes
         }
         fontGeneration = nextFont
         appearanceConfiguration = Configuration(configuration)
+    }
+
+    private fun updateGroups() {
+        val recent = recentlyUsed.items(rankByFrequency = recentSymbolFrequency).filter(policy::filter)
+        val nextHasRecent = recent.isNotEmpty()
+        val nextGroups = if (!nextHasRecent) filteredGroups else
+            listOf(SymbolGroup(ctx.getString(R.string.symbol_panel_recent), recent)) + filteredGroups
+        if (groups == nextGroups && hasRecent == nextHasRecent) return
+        val previousGroup = groups.getOrNull(selectedIndex)
+        val oldCatalogIndex = selectedIndex - if (hasRecent) 1 else 0
+        val tabsChanged = hasRecent != nextHasRecent || groups.size != nextGroups.size ||
+            groups.indices.any { groups[it].name != nextGroups[it].name }
+        // Keep the selected catalog group and its scroll position when the Recent tab appears.
+        selectedIndex = (if (groups.isEmpty()) 0 else oldCatalogIndex + if (nextHasRecent) 1 else 0)
+            .coerceIn(0, (nextGroups.size - 1).coerceAtLeast(0))
+        groups = nextGroups
+        hasRecent = nextHasRecent
+        if (tabsChanged) {
+            @Suppress("NotifyDataSetChanged")
+            sidebarAdapter.notifyDataSetChanged()
+        }
+        applySelectedGroup(resetScroll = previousGroup != groups.getOrNull(selectedIndex))
     }
 
     /** Refresh recents each time; filter the catalog only when its inputs change. */
@@ -667,6 +730,7 @@ class SymbolPanelUi(
     }
 
     private fun selectGroup(index: Int) {
+        if (hasRecent && index == 0) updateGroups()
         selectedIndex = index
         @Suppress("NotifyDataSetChanged")
         sidebarAdapter.notifyDataSetChanged()
@@ -678,10 +742,13 @@ class SymbolPanelUi(
         applySelectedGroup()
     }
 
-    private fun applySelectedGroup() {
+    private fun applySelectedGroup(resetScroll: Boolean = true) {
         val group = groups.getOrNull(selectedIndex)
-        gridAdapter.items = group?.symbols ?: emptyList()
-        if (group != null) {
+        gridAdapter.page = GridPage(
+            group?.symbols.orEmpty(),
+            showWidth = catalogType == SymbolCatalogType.Symbols && hasRecent && selectedIndex == 0
+        )
+        if (group != null && resetScroll) {
             gridRecycler.scrollToPosition(0)
         }
     }
@@ -704,6 +771,9 @@ class SymbolPanelUi(
             if (code in DigitRange || code in FullWidthDigitRange) return
         }
         recentlyUsed.insert(text)
+        // Show the first Recent tab immediately. Reorder its keys on entry, so repeated taps
+        // on an already visible key still enter the same symbol.
+        if (!hasRecent) updateGroups()
     }
 
     private fun onPopupChangeFocus(viewId: Int, x: Float, y: Float): Boolean {

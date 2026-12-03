@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
+import org.fcitx.fcitx5.android.input.keyboard.normalizeSharedKeyLetters
 import java.security.MessageDigest
 
 /** Only the bundled preset supplies default schema bindings. The old editor
@@ -16,6 +17,7 @@ internal object BuiltinLayoutCatalog {
     const val CHINESE_ID = "builtin-zh-26"
     const val ENGLISH_ID = "builtin-en-26"
     const val NUMBER_ID = "builtin-number"
+    const val SYMBOL_PICKER_ID = "builtin-symbol-picker"
     val COMPACT_CHINESE_LAYOUT_IDS = setOf("builtin-zh-9", "builtin-zh-14", "builtin-zh-17", "builtin-zh-18")
     val DEFAULT_CHINESE_SCHEMA_IDS = listOf(
         "wanxiang_9key",
@@ -35,7 +37,10 @@ internal object BuiltinLayoutCatalog {
         val source = root["default"] as? JsonObject ?: return null
         val full = source["default"] ?: return null
         fun preset(id: String, name: String, role: KeyboardRole, content: JsonElement) =
-            KeyboardLayoutDefinition(id, name, role, content, author = "万象", alias = "万象")
+            KeyboardLayoutDefinition(
+                id, name, role, content, author = "万象", alias = "万象",
+                uppercaseLetters = role == KeyboardRole.CHINESE,
+            )
         val layouts = mutableListOf(
             preset(CHINESE_ID, "中文26键", KeyboardRole.CHINESE, full),
             preset(ENGLISH_ID, "英文26键", KeyboardRole.ENGLISH, full),
@@ -145,12 +150,97 @@ internal object BuiltinLayoutCatalog {
         saved: KeyboardLayoutDefinition,
         preset: KeyboardLayoutDefinition,
     ): KeyboardLayoutDefinition {
-        fun rows(content: JsonElement): JsonArray? =
-            (content as? JsonArray) ?: (content as? JsonObject)?.get("default") as? JsonArray
+        val refreshed = refreshLegacyPresetRows(saved, preset)
+        val presetRows = defaultRows(preset.content) ?: return refreshed
+        val presetKeys = presetRows.flatMap { (it as? JsonArray).orEmpty().filterIsInstance<JsonObject>() }
+            .associateWith { it }
+        val sharedKeys = buildMap {
+            val legacySeparator = if (preset.id == "builtin-zh-17") "" else " "
+            for (key in presetKeys.keys) {
+                val members = key["sharedLetters"] as? JsonArray ?: continue
+                put(JsonObject(key - "sharedLetters"), key)
+                if ("displayText" in key) continue
+                val letters = normalizeSharedKeyLetters(members.map { (it as? JsonPrimitive)?.content }).orEmpty()
+                if (letters.isEmpty()) continue
+
+                // Previous presets wrote the group in displayText, with or without sharedLetters.
+                val oldLabel = letters.joinToString(legacySeparator) { it.uppercase() }
+                val oldKey = JsonObject(key + ("displayText" to JsonPrimitive(oldLabel)))
+                put(oldKey, key)
+                put(JsonObject(oldKey - "sharedLetters"), key)
+            }
+        }
+        val content = refreshed.content
+        val rows = defaultRows(content) ?: return refreshed
+        val hadFixedLetterLabels = saved.id in COMPACT_CHINESE_LAYOUT_IDS
+
+        // Replace only stock keys. Custom labels, actions and explicit shared-letter membership survive.
+        fun refreshKey(key: JsonElement): JsonElement {
+            if (key !is JsonObject || key in presetKeys) return key
+            sharedKeys[key]?.let { return it }
+            val letter = normalizeLegacyLetter(key, hadFixedLetterLabels) ?: return key
+            return presetKeys[letter] ?: sharedKeys[letter] ?: key
+        }
+        val updated = JsonArray(rows.map { row ->
+            if (row is JsonArray) JsonArray(row.map(::refreshKey)) else row
+        })
+        if (updated == rows) return refreshed
+        return refreshed.copy(content = replaceDefaultRows(content, updated))
+    }
+
+    private val legacySymbolNames = mapOf(
+        "@" to "at", "/" to "slash", "`" to "grave", "-" to "minus", "=" to "equal",
+        "'" to "apostrophe", "\"" to "quotedbl", "?" to "question", "\\" to "backslash",
+    )
+
+    private fun legacyTap(code: String) = JsonObject(mapOf("macro" to JsonArray(listOf(
+        JsonObject(mapOf(
+            "type" to JsonPrimitive("tap"),
+            "keys" to JsonArray(listOf(JsonObject(mapOf("fcitx" to JsonPrimitive(code))))),
+        )),
+    ))))
+
+    private fun normalizeLegacyLetter(key: JsonObject, hadFixedLetterLabels: Boolean): JsonObject? {
+        val kind = (key["type"] as? JsonPrimitive)?.content
+        val letterField = when (kind) {
+            "AlphabetKey" -> "main"
+            "MacroKey" -> "label"
+            else -> return null
+        }
+        val previous = key[letterField] as? JsonPrimitive ?: return null
+        val letter = previous.content.singleOrNull()?.takeIf { it in 'A'..'Z' } ?: return null
+        val fields = key.toMutableMap()
+        fields["main"] = JsonPrimitive(letter.lowercaseChar().toString())
+        if (hadFixedLetterLabels && fields["displayText"] == previous) fields.remove("displayText")
+        if (kind == "MacroKey") {
+            if (key["tap"] != legacyTap(letter.toString())) return null
+            fields["type"] = JsonPrimitive("AlphabetKey")
+            fields.remove("label")
+            fields.remove("tap")
+            val alt = fields.remove("altLabel") as? JsonPrimitive
+            if (alt != null) {
+                fields["alt"] = alt
+                val code = legacySymbolNames[alt.content] ?: alt.content
+                if (key["swipe"] == legacyTap(code)) fields.remove("swipe")
+            }
+        }
+        return JsonObject(fields)
+    }
+
+    private fun defaultRows(content: JsonElement): JsonArray? =
+        (content as? JsonArray) ?: (content as? JsonObject)?.get("default") as? JsonArray
+
+    private fun replaceDefaultRows(content: JsonElement, rows: JsonArray): JsonElement =
+        if (content is JsonObject) JsonObject(content + ("default" to rows)) else rows
+
+    private fun refreshLegacyPresetRows(
+        saved: KeyboardLayoutDefinition,
+        preset: KeyboardLayoutDefinition,
+    ): KeyboardLayoutDefinition {
         val previousBottom = oldBottomRows[saved.id] ?: return saved
         val content = saved.content
-        val savedRows = rows(content) ?: return saved
-        val presetRows = rows(preset.content) ?: return saved
+        val savedRows = defaultRows(content) ?: return saved
+        val presetRows = defaultRows(preset.content) ?: return saved
         beforeCodeChoiceRows[saved.id]?.let { (upperRowsHash, bottomRowHash) ->
             val root = (content as? JsonObject).orEmpty()
             val metadata = (root["__meta__"] as? JsonObject).orEmpty()
@@ -186,14 +276,14 @@ internal object BuiltinLayoutCatalog {
             updatedRows.add(0, presetRows.first())
         }
         if (updatedRows == savedRows) return saved
-        val updated = JsonArray(updatedRows)
-        return saved.copy(content = if (content is JsonObject) JsonObject(content + ("default" to updated)) else updated)
+        return saved.copy(content = replaceDefaultRows(content, JsonArray(updatedRows)))
     }
 
     /** Only the application preset knows these default scheme mappings. */
     fun defaultId(role: KeyboardRole, schemaId: String? = null): String = when (role) {
         KeyboardRole.ENGLISH -> ENGLISH_ID
         KeyboardRole.NUMBER -> NUMBER_ID
+        KeyboardRole.SYMBOL -> SYMBOL_PICKER_ID
         KeyboardRole.FUNCTION -> "builtin-editor"
         KeyboardRole.CHINESE -> when (schemaId) {
             "wanxiang_9key" -> "builtin-zh-9"

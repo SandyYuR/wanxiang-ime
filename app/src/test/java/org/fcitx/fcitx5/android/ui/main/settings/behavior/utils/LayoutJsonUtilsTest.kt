@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.fcitx.fcitx5.android.input.keyboard.AlphabetKey
+import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef
 import org.fcitx.fcitx5.android.input.keyboard.KeyRef
 import org.fcitx.fcitx5.android.input.keyboard.MacroAction
@@ -36,6 +37,24 @@ class LayoutJsonUtilsTest {
 
     private fun row(json: String): JsonArray =
         Json.parseToJsonElement(json) as JsonArray
+
+    @Test
+    fun ordinaryKeycapsUseTheReducedDefaultMainFontSize() {
+        val keys = LayoutJsonUtils.parseKeyJsonArray(row("""
+            [
+              {"type": "AlphabetKey", "main": "a"},
+              {"type": "SymbolKey", "label": "。"},
+              {"type": "CommaKey"},
+              {"type": "MacroKey", "label": "快捷",
+                "tap": {"macro": [{"type": "text", "text": "快捷"}]}}
+            ]
+        """.trimIndent()))
+        assertEquals(4, keys.size)
+        for (key in keys) {
+            val appearance = requireNotNull(LayoutJsonUtils.createKeyDef(key)).appearance as KeyDef.Appearance.Text
+            assertEquals(key.type, 22f, appearance.textSize, 0f)
+        }
+    }
 
     /** A1: a row containing non-object elements must not throw. */
     @Test
@@ -147,6 +166,157 @@ class LayoutJsonUtilsTest {
         assertEquals("q", keys[0].main)
         assertEquals("1", keys[0].alt)
         assertEquals("Q", keys[0].label)
+    }
+
+    @Test
+    fun ordinaryKeysAndComposeOverridesKeepTheirOwnMacros() {
+        val key = LayoutJsonUtils.parseKeyJsonArray(row("""
+            [{"type":"AlphabetKey","main":"Q","alt":"1","literalMain":true,
+              "swipeUp":{"macro":[{"type":"text","text":"上"}]},
+              "longPress":{"macro":[{"type":"text","text":"长按"}]},
+              "composeOverride":{"type":"AlphabetKey","main":"q","alt":"1",
+                "tap":{"macro":[{"type":"text","text":"合成"}]},
+                "swipeDown":{"macro":[{"type":"text","text":"下"}]}}}]
+        """.trimIndent())).single()
+        val ordinary = LayoutJsonUtils.createKeyDef(key) as AlphabetKey
+        val composing = requireNotNull(ordinary.composeOverride)
+        assertTrue(ordinary.literalMain)
+        assertEquals(key.swipeUp, ordinary.behaviors.filterIsInstance<KeyDef.Behavior.Swipe>().single().upMacro)
+        assertEquals(key.longPress, ordinary.behaviors.filterIsInstance<KeyDef.Behavior.LongPress>().single().action)
+        assertEquals(key.composeOverride?.tap, composing.behaviors.filterIsInstance<KeyDef.Behavior.Press>().single().action)
+        assertEquals(key.composeOverride?.swipeDown,
+            composing.behaviors.filterIsInstance<KeyDef.Behavior.Swipe>().single().downMacro)
+        val exported = LayoutJsonUtils.keyDefToJson(ordinary)
+        val reparsed = requireNotNull(LayoutJsonUtils.parseKeyJson(
+            LayoutJsonUtils.convertToJsonProperty(exported) as JsonObject))
+        assertTrue(reparsed.literalMain)
+        assertEquals(key.swipeUp, reparsed.swipeUp)
+        assertEquals(key.composeOverride?.swipeDown, reparsed.composeOverride?.swipeDown)
+    }
+
+    @Test
+    fun alphabetKeysKeepLegacyAndDirectionalSwipeActionsWithoutReplacingTheirTap() {
+        val entries = LayoutJsonUtils.parseKeyJsonArray(row("""
+            [{"type":"AlphabetKey","main":"z","alt":"全",
+              "swipe":{"macro":[{"type":"edit","action":"selectAll"}]}},
+             {"type":"AlphabetKey","main":"m","swipeDownLabel":"首",
+              "swipeDown":{"macro":[{"type":"tap","keys":[{"fcitx":"Home"}]}]}}]
+        """.trimIndent()))
+        for (entry in entries) {
+            val def = LayoutJsonUtils.createKeyDef(entry) as AlphabetKey
+            val press = def.behaviors.filterIsInstance<KeyDef.Behavior.Press>().single()
+            assertEquals(entry.main, (press.action as KeyAction.FcitxKeyAction).act)
+            val swipe = def.behaviors.filterIsInstance<KeyDef.Behavior.Swipe>().single()
+            assertEquals(entry.swipe, swipe.legacyMacro)
+            assertEquals(entry.swipeDown, swipe.downMacro)
+            assertNull(swipe.action)
+            val exported = LayoutJsonUtils.convertToJsonProperty(LayoutJsonUtils.keyDefToJson(def)) as JsonObject
+            val reparsed = requireNotNull(LayoutJsonUtils.parseKeyJson(exported))
+            assertEquals(entry.alt, reparsed.alt)
+            assertEquals(entry.swipe, reparsed.swipe)
+            assertEquals(entry.swipeDown, reparsed.swipeDown)
+            assertEquals(entry.swipeDownLabel, reparsed.swipeDownLabel)
+        }
+    }
+
+    @Test
+    fun nativeSpaceAndBackspaceKeepDirectionalMacrosSeparateFromHorizontalGestures() {
+        for (type in listOf("SpaceKey", "MiniSpaceKey", "BackspaceKey")) {
+            val key = LayoutJsonUtils.parseKeyJsonArray(row("""
+                [{"type":"$type","swipeUp":{"macro":[{"type":"text","text":"上"}]},
+                  "longPress":{"macro":[{"type":"text","text":"长按"}]}}]
+            """.trimIndent())).single()
+            val def = requireNotNull(LayoutJsonUtils.createKeyDef(key))
+            assertEquals(key.swipeUp, def.layoutMacros?.swipeFor(-1))
+            assertNull(def.layoutMacros?.swipeFor(1))
+            assertTrue(def.behaviors.none { it is KeyDef.Behavior.Swipe || it is KeyDef.Behavior.Repeat })
+            assertEquals(key.longPress, def.behaviors.filterIsInstance<KeyDef.Behavior.LongPress>().single().action)
+        }
+    }
+
+    @Test
+    fun sharedLetterSlotsRoundTripWithoutChangingLabelsAndSendActions() {
+        val key = LayoutJsonUtils.parseKeyJsonArray(row("""
+            [{
+              "type": "MacroKey", "label": "2", "displayText": "快捷",
+              "tap": {"macro": [{"type": "tap", "keys": [{"fcitx": "2"}]}]},
+              "sharedLetters": ["C", "a", "B"],
+              "composeOverride": {
+                "type": "AlphabetKey", "main": "x", "alt": "3",
+                "sharedLetters": ["d", "E"], "iconSlot": "keys.letter.x"
+              }
+            }]
+        """.trimIndent())).single()
+        val def = LayoutJsonUtils.createKeyDef(key) as MacroKey
+        assertEquals("快捷", def.displayText)
+        assertEquals("快捷", (def.appearance as KeyDef.Appearance.AltText).displayText)
+        assertEquals(KeyRef.Fcitx("2"), (def.tap.steps.single() as MacroStep.Tap).keys.single())
+        assertEquals(listOf("keys.letter.c", "keys.letter.a", "keys.letter.b"), def.effectiveSharedLetterSlots)
+        val compose = requireNotNull(def.composeOverride)
+        assertEquals("keys.letter.x", compose.effectiveIconSlot)
+        assertTrue(compose.effectiveSharedLetterSlots.isEmpty())
+
+        val serialized = LayoutJsonUtils.keyDefToJson(def)
+        assertEquals(listOf("c", "a", "b"), serialized["sharedLetters"])
+        assertEquals(listOf("d", "e"), (serialized["composeOverride"] as Map<*, *>)["sharedLetters"])
+    }
+
+    @Test
+    fun sharedLetterLabelsStayDerivedFromMembersInNormalAndComposingKeys() {
+        val keys = LayoutJsonUtils.parseKeyJsonArray(row("""
+            [
+              {
+                "type": "AlphabetKey", "main": "q", "sharedLetters": ["e", "W"],
+                "displayText": {"other_schema": "自定义"},
+                "composeOverride": {"type": "AlphabetKey", "main": "x", "sharedLetters": ["d", "f"]}
+              },
+              {
+                "type": "MacroKey", "sharedLetters": ["c", "a", "b"],
+                "tap": {"macro": [{"type": "tap", "keys": [{"fcitx": "2"}]}]}
+              }
+            ]
+        """.trimIndent()))
+        val alphabet = LayoutJsonUtils.createKeyDef(keys[0]) as AlphabetKey
+        val compose = alphabet.composeOverride as AlphabetKey
+        val macro = LayoutJsonUtils.createKeyDef(keys[1]) as MacroKey
+        assertEquals("e w", (alphabet.appearance as KeyDef.Appearance.AltText).displayText)
+        assertEquals("e w", alphabet.automaticSharedKeyLabel(uppercase = false))
+        assertEquals("E W", alphabet.automaticSharedKeyLabel(uppercase = true))
+        val schemaKey = LayoutJsonUtils.createKeyDef(keys[0], schemaId = "other_schema") as AlphabetKey
+        assertEquals("自定义", (schemaKey.appearance as KeyDef.Appearance.AltText).displayText)
+        assertNull(schemaKey.automaticSharedKeyLabel(uppercase = true))
+        assertEquals("d f", compose.automaticSharedKeyLabel(uppercase = false))
+        assertEquals("D F", compose.automaticSharedKeyLabel(uppercase = true))
+        assertEquals("c a b", macro.automaticSharedKeyLabel(uppercase = false))
+        assertEquals("C A B", macro.automaticSharedKeyLabel(uppercase = true))
+        val press = alphabet.behaviors.filterIsInstance<KeyDef.Behavior.Press>().single()
+        assertEquals(KeyAction.FcitxKeyAction("q"), press.action)
+        assertEquals(keys[1].tap, macro.tap)
+        for (def in listOf(alphabet, compose, macro)) {
+            val saved = LayoutJsonUtils.keyDefToJson(def)
+            assertFalse(saved.containsKey("displayText"))
+            assertEquals(def.sharedLetters, saved["sharedLetters"])
+        }
+        assertEquals("", LayoutJsonUtils.keyDefToJson(macro)["label"])
+        val legacyMacro = LayoutJsonUtils.createKeyDef(keys[1].copy(label = "C A B")) as MacroKey
+        assertEquals("c a b", legacyMacro.automaticSharedKeyLabel(uppercase = false))
+        assertEquals("C A B", legacyMacro.automaticSharedKeyLabel(uppercase = true))
+        val labeled = LayoutJsonUtils.createKeyDef(keys[1].copy(label = "快捷")) as MacroKey
+        assertEquals("快捷", (labeled.appearance as KeyDef.Appearance.AltText).displayText)
+        assertNull(labeled.automaticSharedKeyLabel(uppercase = true))
+    }
+
+    @Test
+    fun emptyOrInvalidSharedLettersKeepTheOrdinaryLetterKey() {
+        for (letters in listOf("[]", """["w", "W"]""", """["w", {}]""", """["w", "1"]""", """["w"]""")) {
+            val key = LayoutJsonUtils.parseKeyJsonArray(row("""
+                [{"type": "AlphabetKey", "main": "q", "alt": "1", "sharedLetters": $letters}]
+            """.trimIndent())).single()
+            val def = requireNotNull(LayoutJsonUtils.createKeyDef(key))
+            assertEquals("keys.letter.q", def.effectiveIconSlot)
+            assertTrue(def.effectiveSharedLetterSlots.isEmpty())
+            assertEquals("q", (def.appearance as KeyDef.Appearance.AltText).displayText)
+        }
     }
 
     /** parseLayoutRows (editor path) skips the same malformed elements. */
@@ -594,11 +764,10 @@ class LayoutJsonUtilsTest {
         LayoutJsonUtils.createKeyDef(LayoutJsonUtils.parseKeyJsonArray(row(json))[0])!!
 
     /**
-     * 空白占位键的核心契约：**不可点击**。
+     * 没有配置宏的空白占位键不可点击。
      *
      * 这不是靠界面禁用做出来的效果，而是根本没有行为可绑——`BaseKeyboard` 据此把视图
-     * 置为不可交互，触摸事件连进都不会进。一旦有人往这里加了一条 Behavior，占位键就会
-     * 开始震动、出现按压高亮，并挡住同一位置父容器的滚动，而外观上完全看不出来。
+     * 置为不可交互，保留默认空白键的触摸和视觉表现。
      */
     @Test
     fun placeholderKeyHasNoBehaviorsAndNoPopup() {

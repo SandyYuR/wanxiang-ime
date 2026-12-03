@@ -8,7 +8,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -76,12 +79,14 @@ abstract class KeyView(
      * 切换时比对它，不一致就重建视图，否则键面会继续显示基础键的图标。
      */
     open val themedIconSlot: String? get() = null
+    open val themedSharedLetterSlots: List<String> get() = emptyList()
 
     /** Layout-owned labels of the last applied state, not the transformed visible text. */
     internal var renderedAppearance: KeyDef.Appearance = def
 
     /** The actions currently bound to this view, including composition overrides. */
     internal var boundBehaviors: Set<KeyDef.Behavior> = emptySet()
+    internal var boundKeyDef: KeyDef? = null
 
     val bordered: Boolean
     val borderStroke: Boolean
@@ -628,7 +633,9 @@ open class TextKeyView(
         // The normal keyboard compensates its default size only. Compact presets use
         // smaller proportions for uppercase groups and multi-character key actions.
         val defaultSize = textAppearance.textSize * if (uppercaseLetter) 0.92f else 1f
-        val compactScale = if (compactLabels) compactKeyLabelScale(label) else 1f
+        val compactScale = if (compactLabels) {
+            compactKeyLabelScale(label, boundKeyDef?.automaticSharedKeyLabel(uppercase = false) != null)
+        } else 1f
         val size = resolveBaseMainTextSizeSp(defaultSize) * mainTextScale * compactScale
         val px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, resources.displayMetrics)
         if (mainText.textSize == px) return false
@@ -712,10 +719,12 @@ class AltTextKeyView(
      * 叠在图标上层（叠加，而不是各占一半位置）。主题没配该槽位时整层 GONE，键面与
      * 以前完全一致。
      */
-    private val iconSlot: String? = null
+    private val iconSlot: String? = null,
+    override val themedSharedLetterSlots: List<String> = emptyList()
 ) :
     TextKeyView(ctx, theme, def, horizontalGapScale), SwipeHintAwareKeyView {
     override val themedIconSlot: String? get() = iconSlot
+    private val hasThemedIcons get() = iconSlot != null || themedSharedLetterSlots.isNotEmpty()
     private enum class AltTextLayoutMode {
         TopRight,
         TopCenter,
@@ -756,6 +765,7 @@ class AltTextKeyView(
         )
 
     private var lastLayoutMode: AltTextLayoutMode? = null
+    private var lastTopLabelAtRight: Boolean? = null
 
     /**
      * 手势方向用的布局：与副标签是否显示无关。
@@ -1010,7 +1020,7 @@ class AltTextKeyView(
      * 居中，图标也不动。每次布局都重设上下约束，避免从底部模式切到其它模式时留下旧锚点。
      */
     private fun applyIconLayerPosition(mode: AltTextLayoutMode) {
-        if (iconSlot == null) return
+        if (!hasThemedIcons) return
         val bottomLabel = when (mode) {
             AltTextLayoutMode.Bottom -> altText
             AltTextLayoutMode.DirectionalDownBottom -> altText1
@@ -1040,14 +1050,14 @@ class AltTextKeyView(
         }
     }
 
-    private fun applyDirectionalTopBottomAltTextPosition() {
+    private fun applyDirectionalTopBottomAltTextPosition(topLabelAtRight: Boolean) {
         val hasUpLabel = !altText.text.isNullOrBlank()
         val hasDownLabel = !altText1.text.isNullOrBlank()
         // Two directional labels keep the main content centered regardless of the movement
         // preference. Anchoring each label to its own edge avoids an overflowing three-row chain.
         altText.visibility = if (hasUpLabel) View.VISIBLE else View.GONE
         altText1.visibility = if (hasDownLabel) View.VISIBLE else View.GONE
-        altText.gravity = Gravity.CENTER
+        altText.gravity = if (topLabelAtRight) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.CENTER
         altText1.gravity = Gravity.CENTER
         altText.setPadding(hMargin, 0, hMargin, 0)
         altText1.setPadding(hMargin, 0, hMargin, 0)
@@ -1061,8 +1071,8 @@ class AltTextKeyView(
             leftToLeft = parentId
             rightToRight = parentId
             leftMargin = 0
-            rightMargin = 0
-            topMargin = vMargin
+            rightMargin = if (topLabelAtRight) cornerLabelHorizontalSafeInset else 0
+            topMargin = if (topLabelAtRight) vMargin + cornerLabelTopSafeInset else vMargin
             bottomMargin = 0
         }
         altText1.updateLayoutParams<ConstraintLayout.LayoutParams> {
@@ -1137,10 +1147,7 @@ class AltTextKeyView(
     private fun resolveGestureLayoutMode(keyHeight: Int): AltTextLayoutMode {
         val pref = punctuationPositionForKey()
         if (def.directionalSwipeLabels) {
-            // 方向性标签（上滑/下滑标签）的位置只由标签自己的方向决定：上滑标签在上面、
-            // 下滑标签在下面。**刻意不读主题的「标点位置」**——那个设置是给普通
-            // 副标签用的；一旦让方向性标签跟随它，用户换个主题就会把按键的划动方向与
-            // 标签位置整体翻转（下滑键被画成上滑、动作也跟着变），这是要修掉的 bug。
+            // 宏标签的上下由手势决定。主题只决定顶部标签居中还是靠右。
             val hasUpLabel = !altText.text.isNullOrBlank()
             val hasDownLabel = !altText1.text.isNullOrBlank()
             if (!hasUpLabel && !hasDownLabel) return AltTextLayoutMode.Hidden
@@ -1162,10 +1169,12 @@ class AltTextKeyView(
                 }
             }
 
+            val upperMode = if (pref == PunctuationPosition.TopRight) AltTextLayoutMode.DirectionalUpTopRight
+                else AltTextLayoutMode.DirectionalUpTopCenter
             if (keyHeight <= 0) {
                 return when {
                     hasUpLabel && hasDownLabel -> AltTextLayoutMode.DirectionalTopBottom
-                    hasUpLabel -> AltTextLayoutMode.DirectionalUpTopCenter
+                    hasUpLabel -> upperMode
                     else -> AltTextLayoutMode.DirectionalDownBottom
                 }
             }
@@ -1191,7 +1200,7 @@ class AltTextKeyView(
             val stackedMinHeight = mainHeight + labelHeight + dp(1)
             return if (hasUpLabel) {
                 when {
-                    contentHeight >= stackedMinHeight -> AltTextLayoutMode.DirectionalUpTopCenter
+                    contentHeight >= stackedMinHeight -> upperMode
                     contentHeight >= cornerMinHeight -> AltTextLayoutMode.DirectionalUpTopRight
                     else -> AltTextLayoutMode.Hidden
                 }
@@ -1263,11 +1272,13 @@ class AltTextKeyView(
         val mode = if (ThemeManager.prefs.showKeyAltLabels.getValue()) gestureMode
         else AltTextLayoutMode.Hidden
         val moveMainText = ThemeManager.prefs.moveMainTextForAltLabel.getValue()
+        val topLabelAtRight = punctuationPositionForKey() == PunctuationPosition.TopRight
         if (mode == lastLayoutMode && gestureMode == lastGestureLayoutMode &&
-            moveMainText == lastMoveMainTextForAltLabel
+            moveMainText == lastMoveMainTextForAltLabel && topLabelAtRight == lastTopLabelAtRight
         ) return iconLayerChanged
         lastLayoutMode = mode
         lastGestureLayoutMode = gestureMode
+        lastTopLabelAtRight = topLabelAtRight
         lastMoveMainTextForAltLabel = moveMainText
         val keepDirectionalLabel = when (mode) {
             AltTextLayoutMode.DirectionalUpTopRight,
@@ -1295,7 +1306,7 @@ class AltTextKeyView(
             AltTextLayoutMode.DirectionalDownBottom -> applyBottomAltTextPosition(altText1)
             AltTextLayoutMode.DirectionalDownBottomRight -> applyBottomRightAltTextPosition(altText1)
             AltTextLayoutMode.DirectionalDownBottomLeft -> applyBottomLeftAltTextPosition(altText1)
-            AltTextLayoutMode.DirectionalTopBottom -> applyDirectionalTopBottomAltTextPosition()
+            AltTextLayoutMode.DirectionalTopBottom -> applyDirectionalTopBottomAltTextPosition(topLabelAtRight)
             AltTextLayoutMode.DirectionalCorners -> applyDirectionalCornersAltTextPosition()
             AltTextLayoutMode.DirectionalCornersLeft ->
                 applyDirectionalCornersAltTextPosition(atLeft = true)
@@ -1310,13 +1321,16 @@ class AltTextKeyView(
         lastGestureLayoutMode = null
         lastMoveMainTextForAltLabel = null
         applyLayout()
+        if (img.visibility == View.VISIBLE && themedSharedLetterSlots.isNotEmpty()) {
+            updateIconContentDescription()
+        }
     }
 
     /**
      * 重新解析主题图标（切主题 / 切图标主题时由 BaseKeyboard.refreshIconTheme 调用）。
      */
     fun reapplyIconThemeOverride() {
-        if (iconSlot == null) return
+        if (!hasThemedIcons) return
         if (iconSizePx > 0) applyIconDrawable(iconSizePx)
         lastLayoutMode = null
         lastGestureLayoutMode = null
@@ -1326,7 +1340,7 @@ class AltTextKeyView(
     /**
      * 按当前键面尺寸调整图标层，返回是否真的改了布局。
      *
-     * 图标盒只由键高决定，与键宽无关。主题里的图标共用同一个 viewBox（水彩是
+     * 单图标盒只由键高决定。主题里的图标共用同一个 viewBox（水彩是
      * 0 0 66.4 66.4），同一个框才能画出同一个大小；以前按 min(宽, 高) 取框，?123
      * 这类宽键的框比字母键大一半，同一张图在宽键上就大一圈。键太矮时按比例收一次，
      * 免得图标顶出键面。
@@ -1338,15 +1352,28 @@ class AltTextKeyView(
         width: Int = appearanceView.measuredWidth,
         height: Int = appearanceView.measuredHeight
     ): Boolean {
-        if (iconSlot == null) return false
+        if (!hasThemedIcons) return false
         if (width <= 0 || height <= 0) return false
         val fixed = (KEY_ICON_SIZE_DP * resources.displayMetrics.density).roundToInt()
         val raw = min(fixed, (height * KEY_ICON_MAX_RATIO).roundToInt())
-        val size = max(8, raw / 8 * 8)
-        if (size == iconSizePx) return false
+        val count = themedSharedLetterSlots.size
+        val gap = dp(1)
+        val size: Int
+        val layerWidth: Int
+        if (count == 0) {
+            size = max(8, raw / 8 * 8)
+            layerWidth = size
+        } else {
+            val totalGap = gap * (count - 1)
+            val faceWidth = (measuredWidth * (1f - layoutMarginLeft - layoutMarginRight)).roundToInt()
+            val available = (min(width, faceWidth) - 2 * hMargin - totalGap).coerceAtLeast(0)
+            size = min(raw, available / count) / 8 * 8
+            layerWidth = if (size > 0) count * size + totalGap else 0
+        }
+        if (size == iconSizePx && layerWidth == img.layoutParams.width) return false
         iconSizePx = size
         img.updateLayoutParams<ConstraintLayout.LayoutParams> {
-            this.width = size
+            this.width = layerWidth
             this.height = size
         }
         applyIconDrawable(size)
@@ -1354,10 +1381,13 @@ class AltTextKeyView(
     }
 
     private fun applyIconDrawable(sizePx: Int) {
-        val slot = iconSlot ?: return
         val ink = iconTextColor()
         iconInkColor = ink
-        val info = IconThemeManager.resolveIconDrawableInfo(slot, sizePx, ink)
+        val info = when {
+            sizePx == 0 -> null
+            iconSlot != null -> IconThemeManager.resolveIconDrawableInfo(iconSlot, sizePx, ink)
+            else -> resolveSharedLetterIcons(sizePx, ink)?.let { IconThemeManager.IconDrawableInfo(it, false) }
+        }
         if (info == null) {
             iconThemeTintWithTheme = null
             img.setImageDrawable(null)
@@ -1374,7 +1404,22 @@ class AltTextKeyView(
         // 有图标时主字符让位：图标就是键面主体，文字副标签仍叠在上层。
         mainText.visibility = View.GONE
         // 主字符 GONE 之后 TalkBack 就只剩副标签可读了，把字母挂到键的无障碍描述上。
+        updateIconContentDescription()
+    }
+
+    private fun updateIconContentDescription() {
         contentDescription = mainText.text?.toString()?.takeIf { it.isNotBlank() }
+            ?: themedSharedLetterSlots.takeIf { it.isNotEmpty() }?.joinToString(" ") {
+                it.substringAfterLast('.').uppercase()
+            }
+    }
+
+    private fun resolveSharedLetterIcons(sizePx: Int, ink: Int): Drawable? {
+        val letters = themedSharedLetterSlots.map { slot ->
+            val icon = IconThemeManager.resolveIconDrawableInfo(slot, sizePx, ink) ?: return null
+            icon.drawable.apply { if (icon.tintWithTheme) setTint(ink) }
+        }
+        return SharedLetterIcons(letters, sizePx, dp(1))
     }
 
     /** 图标层该用的文字色：多色图标拿它替换近黑笔画，单色图标直接 tint 成这个颜色。 */
@@ -1452,7 +1497,7 @@ class AltTextKeyView(
         applyIconTint()
         // 多色图标的近黑笔画是按旧文字色烧进位图的，主题一换就得按新颜色重新光栅化；
         // 单色图标靠 tint，不受影响。
-        if (iconThemeTintWithTheme == false && iconSlot != null && iconSizePx > 0 &&
+        if (iconThemeTintWithTheme == false && iconSizePx > 0 &&
             iconInkColor != iconTextColor()
         ) {
             applyIconDrawable(iconSizePx)
@@ -1460,6 +1505,46 @@ class AltTextKeyView(
         lastLayoutMode = null
         lastGestureLayoutMode = null
         applyLayout()
+    }
+
+    private class SharedLetterIcons(
+        private val letters: List<Drawable>,
+        private val cellSize: Int,
+        private val gap: Int
+    ) : Drawable() {
+        override fun getIntrinsicWidth(): Int = letters.size * cellSize + (letters.size - 1) * gap
+        override fun getIntrinsicHeight(): Int = cellSize
+
+        override fun onBoundsChange(bounds: Rect) {
+            val scale = bounds.width().toFloat() / intrinsicWidth
+            val width = cellSize * scale
+            letters.forEachIndexed { index, glyph ->
+                val left = bounds.left + (cellSize + gap) * scale * index
+                val glyphWidth = glyph.intrinsicWidth.takeIf { it > 0 } ?: cellSize
+                val glyphHeight = glyph.intrinsicHeight.takeIf { it > 0 } ?: cellSize
+                val fit = min(width / glyphWidth, bounds.height().toFloat() / glyphHeight)
+                val x = left + (width - glyphWidth * fit) / 2
+                val y = bounds.top + (bounds.height() - glyphHeight * fit) / 2
+                glyph.setBounds(
+                    x.roundToInt(), y.roundToInt(),
+                    (x + glyphWidth * fit).roundToInt(), (y + glyphHeight * fit).roundToInt()
+                )
+            }
+        }
+
+        override fun draw(canvas: Canvas) = letters.forEach { it.draw(canvas) }
+
+        override fun setAlpha(alpha: Int) {
+            letters.forEach { it.alpha = alpha }
+            invalidateSelf()
+        }
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            letters.forEach { it.colorFilter = colorFilter }
+            invalidateSelf()
+        }
+
+        @Deprecated("Deprecated in Drawable")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     private companion object {
@@ -1524,6 +1609,7 @@ class ImageAltTextKeyView(
 
     private var currentMainTextScale = 1f
     private var lastLayoutMode: AltTextLayoutMode? = null
+    private var lastTopLabelAtRight: Boolean? = null
 
     /**
      * 手势方向用的布局：与副标签是否显示无关。
@@ -1811,13 +1897,13 @@ class ImageAltTextKeyView(
         label.gravity = Gravity.CENTER
     }
 
-    private fun applyDirectionalTopBottomAltTextPosition() {
+    private fun applyDirectionalTopBottomAltTextPosition(topLabelAtRight: Boolean) {
         val hasUpLabel = !altText.text.isNullOrBlank()
         val hasDownLabel = !altText1.text.isNullOrBlank()
         // Keep the same centered two-label layout as text keys, with either movement setting.
         altText.visibility = if (hasUpLabel) View.VISIBLE else View.GONE
         altText1.visibility = if (hasDownLabel) View.VISIBLE else View.GONE
-        altText.gravity = Gravity.CENTER
+        altText.gravity = if (topLabelAtRight) Gravity.RIGHT or Gravity.CENTER_VERTICAL else Gravity.CENTER
         altText1.gravity = Gravity.CENTER
         altText.setPadding(hMargin, 0, hMargin, 0)
         altText1.setPadding(hMargin, 0, hMargin, 0)
@@ -1831,8 +1917,8 @@ class ImageAltTextKeyView(
             leftToLeft = parentId
             rightToRight = parentId
             leftMargin = 0
-            rightMargin = 0
-            topMargin = vMargin
+            rightMargin = if (topLabelAtRight) cornerLabelHorizontalSafeInset else 0
+            topMargin = if (topLabelAtRight) vMargin + cornerLabelTopSafeInset else vMargin
             bottomMargin = 0
         }
         altText1.updateLayoutParams<ConstraintLayout.LayoutParams> {
@@ -1907,8 +1993,7 @@ class ImageAltTextKeyView(
     private fun resolveGestureLayoutMode(keyHeight: Int): AltTextLayoutMode {
         val pref = punctuationPositionForKey()
         if (def.directionalSwipeLabels) {
-            // 方向性标签的位置只由标签方向决定（上标签在上、下标签在下），刻意不读
-            // 主题的「标点位置」——见 AltTextKeyView.resolveGestureLayoutMode 的同一说明。
+            // 和文字键一样，上下由手势决定，顶部的横向位置由主题决定。
             val hasUpLabel = !altText.text.isNullOrBlank()
             val hasDownLabel = !altText1.text.isNullOrBlank()
             if (!hasUpLabel && !hasDownLabel) return AltTextLayoutMode.Hidden
@@ -1953,10 +2038,12 @@ class ImageAltTextKeyView(
                 return max(iconHeight, mainHeight)
             }
 
+            val upperMode = if (pref == PunctuationPosition.TopRight) AltTextLayoutMode.DirectionalUpTopRight
+                else AltTextLayoutMode.DirectionalUpTopCenter
             if (keyHeight <= 0) {
                 return when {
                     hasUpLabel && hasDownLabel -> AltTextLayoutMode.DirectionalTopBottom
-                    hasUpLabel -> AltTextLayoutMode.DirectionalUpTopCenter
+                    hasUpLabel -> upperMode
                     else -> AltTextLayoutMode.DirectionalDownBottom
                 }
             }
@@ -1982,7 +2069,7 @@ class ImageAltTextKeyView(
             val stackedMinHeight = mainHeight + labelHeight + dp(1)
             return if (hasUpLabel) {
                 when {
-                    contentHeight >= stackedMinHeight -> AltTextLayoutMode.DirectionalUpTopCenter
+                    contentHeight >= stackedMinHeight -> upperMode
                     contentHeight >= cornerMinHeight -> AltTextLayoutMode.DirectionalUpTopRight
                     else -> AltTextLayoutMode.Hidden
                 }
@@ -2074,9 +2161,13 @@ class ImageAltTextKeyView(
         val gestureMode = resolveGestureLayoutMode(keyHeight)
         val mode = if (ThemeManager.prefs.showKeyAltLabels.getValue()) gestureMode
         else AltTextLayoutMode.Hidden
-        if (mode == lastLayoutMode && gestureMode == lastGestureLayoutMode) return false
+        val topLabelAtRight = punctuationPositionForKey() == PunctuationPosition.TopRight
+        if (mode == lastLayoutMode && gestureMode == lastGestureLayoutMode &&
+            topLabelAtRight == lastTopLabelAtRight
+        ) return false
         lastLayoutMode = mode
         lastGestureLayoutMode = gestureMode
+        lastTopLabelAtRight = topLabelAtRight
         val keepDirectionalLabel = when (mode) {
             AltTextLayoutMode.DirectionalUpTopRight,
             AltTextLayoutMode.DirectionalUpTopLeft,
@@ -2103,7 +2194,7 @@ class ImageAltTextKeyView(
             AltTextLayoutMode.DirectionalDownBottom -> applyBottomAltTextPosition(altText1)
             AltTextLayoutMode.DirectionalDownBottomRight -> applyBottomRightAltTextPosition(altText1)
             AltTextLayoutMode.DirectionalDownBottomLeft -> applyBottomLeftAltTextPosition(altText1)
-            AltTextLayoutMode.DirectionalTopBottom -> applyDirectionalTopBottomAltTextPosition()
+            AltTextLayoutMode.DirectionalTopBottom -> applyDirectionalTopBottomAltTextPosition(topLabelAtRight)
             AltTextLayoutMode.DirectionalCorners -> applyDirectionalCornersAltTextPosition()
             AltTextLayoutMode.DirectionalCornersLeft ->
                 applyDirectionalCornersAltTextPosition(atLeft = true)

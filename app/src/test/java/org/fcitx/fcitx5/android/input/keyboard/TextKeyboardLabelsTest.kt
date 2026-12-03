@@ -2,13 +2,21 @@
 package org.fcitx.fcitx5.android.input.keyboard
 
 import android.graphics.Rect
+import android.util.TypedValue
 import androidx.core.view.allViews
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
+import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.data.theme.ThemePrefs.PunctuationPosition
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
+import org.fcitx.fcitx5.android.input.font.FontProviderApi
+import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.popup.PopupAction
 import org.fcitx.fcitx5.android.input.popup.PopupActionListener
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
@@ -77,6 +85,110 @@ class TextKeyboardLabelsTest {
     private fun TextKeyboard.popup(action: PopupAction) {
         ReflectionHelpers.callInstanceMethod<Unit>(this, "onPopupAction",
             ClassParameter.from(PopupAction::class.java, action))
+    }
+
+    @Test fun explicitMainCaseControlsSendingIndependentlyOfAutomaticKeycaps() {
+        val rows = Json.parseToJsonElement("""
+            {"draft":[[
+              {"type":"AlphabetKey","main":"Q","alt":"1"},
+              {"type":"AlphabetKey","main":"W","alt":"2","literalMain":true},
+              {"type":"AlphabetKey","main":"e","alt":"3"}
+            ]]}
+        """).jsonObject
+        val context = RuntimeEnvironment.getApplication()
+        SplitKeyboardStateManager.init(context)
+        val ime = InputMethodEntry("draft")
+        for (uppercase in listOf(false, true)) {
+            val keyboard = TextKeyboard(context, ThemePreset.PixelLight, ime, isPreview = true,
+                previewEnglishLayout = false, previewUppercaseLetters = uppercase, previewLayout = rows)
+            try {
+                keyboard.onInputMethodUpdate(ime)
+                val sent = mutableListOf<String>()
+                keyboard.keyActionListener = KeyActionListener { action, _ ->
+                    (action as? KeyAction.FcitxKeyAction)?.act?.let(sent::add)
+                }
+                val keys = keyboard.allViews.filterIsInstance<AltTextKeyView>().toList()
+                assertEquals(if (uppercase) listOf("Q", "W", "E") else listOf("q", "W", "e"),
+                    keys.map { it.mainText.text.toString() })
+                keys.forEach { it.performClick() }
+                assertEquals(listOf("q", "W", "e"), sent)
+            } finally { keyboard.onDetach() }
+        }
+    }
+
+    @Test fun draftUsesTheCompactPresetKeycapSizesForItsLayoutId() {
+        val rows = Json.parseToJsonElement("""
+            [[
+              {"type":"AlphabetKey","main":"a","alt":"1"},
+              {"type":"AlphabetKey","main":"w","alt":"2","sharedLetters":["w","e"]}
+            ]]
+        """)
+        val context = RuntimeEnvironment.getApplication()
+        SplitKeyboardStateManager.init(context)
+        val ime = InputMethodEntry("draft")
+        val original = FontProviders.provider
+        FontProviders.provider = object : FontProviderApi by original {
+            override val fontSizeMap = mutableMapOf("key_main_font_size" to 25f)
+        }
+        fun keycapSizes(layoutKey: String, layoutId: String): List<Float> {
+            val keyboard = TextKeyboard(
+                context, ThemePreset.PixelLight, ime, isPreview = true,
+                previewEnglishLayout = false, previewUppercaseLetters = true,
+                previewLayout = JsonObject(mapOf(layoutKey to rows)), previewLayoutId = layoutId,
+            )
+            try {
+                keyboard.onInputMethodUpdate(ime)
+                return keyboard.allViews.filterIsInstance<AltTextKeyView>()
+                    .map { it.mainText.textSize }.toList()
+            } finally {
+                keyboard.onDetach()
+            }
+        }
+        fun sp(size: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, context.resources.displayMetrics)
+        try {
+            val compact = listOf(sp(25f * 0.80f), sp(25f * 0.74f))
+            assertEquals(compact, keycapSizes("draft", "builtin-zh-14"))
+            assertEquals(compact, keycapSizes("default", "builtin-zh-14"))
+            assertEquals(listOf(sp(25f), sp(25f)), keycapSizes("draft", "custom"))
+        } finally {
+            FontProviders.provider = original
+        }
+    }
+
+    @Test fun fourteenKeyDraftKeepsItsOwnRowsOnRefreshWithEitherCaseSetting() {
+        fun layout(count: Int) = JsonObject(mapOf("default" to JsonArray(
+            ('a' until 'a' + count).chunked(7).map { row -> JsonArray(row.map { letter -> JsonObject(mapOf(
+                "type" to JsonPrimitive("AlphabetKey"),
+                "main" to JsonPrimitive(letter.toString()),
+                "alt" to JsonPrimitive("1")
+            )) }) }
+        )))
+        val context = RuntimeEnvironment.getApplication()
+        SplitKeyboardStateManager.init(context)
+        val ime = InputMethodEntry("default")
+        val placement = ThemeManager.prefs.punctuationPosition
+        val original = placement.getValue()
+        try {
+            for (uppercase in listOf(false, true)) {
+                val keyboard = TextKeyboard(context, ThemePreset.PixelLight, ime, isPreview = true,
+                    previewEnglishLayout = false, previewUppercaseLetters = uppercase, previewLayout = layout(14))
+                try {
+                    for (position in listOf(PunctuationPosition.TopCenter, PunctuationPosition.TopRight)) {
+                        placement.setValue(position)
+                        TextKeyboard.withPreviewLayout(layout(26)) {
+                            keyboard.refreshStyle()
+                            keyboard.onInputMethodUpdate(ime)
+                        }
+                        val keys = keyboard.allViews.filterIsInstance<AltTextKeyView>().toList()
+                        assertEquals(14, keys.size)
+                        assertEquals(if (uppercase) "A" else "a", keys.first().mainText.text.toString())
+                        assertEquals("1", keys.first().altText.text.toString())
+                    }
+                } finally { keyboard.onDetach() }
+            }
+        } finally {
+            placement.setValue(original)
+        }
     }
 
     @Test fun labelsSurviveCapsCompositionAndStyleRefresh() = keyboard { keyboard ->
@@ -177,7 +289,7 @@ class TextKeyboardLabelsTest {
                     keyboard.onInputMethodUpdate(english)
                     assertEquals(listOf("a", "b", "c", "D", "x"), labels())
                     keyboard.caps()
-                    assertEquals(listOf("A", "B", "C", "D", "x"), labels())
+                    assertEquals(listOf("A", "B", "c", "D", "x"), labels())
                     keyboard.caps()
                     assertEquals(listOf("a", "b", "c", "D", "x"), labels())
                     keyboard.onInputMethodUpdate(chinese)
@@ -187,6 +299,71 @@ class TextKeyboardLabelsTest {
                 } finally {
                     keyboard.onDetach()
                 }
+            }
+        }
+    }
+
+    @Test fun layoutCaseSettingKeepsCustomTextAndPunctuationLiteral() {
+        val rows = Json.parseToJsonElement("""
+            {"default":[[
+              {"type":"AlphabetKey","main":"a","alt":"!"},
+              {"type":"MacroKey","label":"b","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"b"}]}]}},
+              {"type":"AlphabetKey","main":"c","displayText":"c","alt":"#"},
+              {"type":"AlphabetKey","main":"j","displayText":"J j","alt":"@"},
+              {"type":"SymbolKey","label":"。"}
+            ]]}
+        """).jsonObject
+        val context = RuntimeEnvironment.getApplication()
+        SplitKeyboardStateManager.init(context)
+        val ime = InputMethodEntry("default")
+        TextKeyboard.withPreviewLayout(rows) {
+            for (uppercase in listOf(false, true)) {
+                val keyboard = TextKeyboard(context, ThemePreset.Pulan, ime,
+                    isPreview = true, previewUppercaseLetters = uppercase)
+                fun labels() = keyboard.allViews.filterIsInstance<TextKeyView>().map { it.mainText.text.toString() }.toList()
+                try {
+                    keyboard.onInputMethodUpdate(ime)
+                    val fixed = listOf("c", "J j", "。")
+                    val automatic = if (uppercase) listOf("A", "B") else listOf("a", "b")
+                    assertEquals(automatic + fixed, labels())
+                    keyboard.caps()
+                    assertEquals(listOf("A", "B") + fixed, labels())
+                    keyboard.caps()
+                    assertEquals(automatic + fixed, labels())
+                } finally { keyboard.onDetach() }
+            }
+        }
+    }
+
+    @Test fun sharedKeycapsFollowLayoutCaseInNormalAndComposingPreviews() {
+        val rows = Json.parseToJsonElement("""
+            {"draft":[[
+              {"type":"AlphabetKey","main":"q","sharedLetters":["w","e"],
+                "composeOverride":{"type":"AlphabetKey","main":"z","sharedLetters":["x","c"]}},
+              {"type":"MacroKey","sharedLetters":["a","b","c"],
+                "tap":{"macro":[{"type":"tap","keys":[{"fcitx":"2"}]}]}},
+              {"type":"AlphabetKey","main":"j","displayText":"j J","sharedLetters":["j","k"]}
+            ]]}
+        """).jsonObject
+        val context = RuntimeEnvironment.getApplication()
+        SplitKeyboardStateManager.init(context)
+        val ime = InputMethodEntry("draft")
+        for (uppercase in listOf(null, false, true)) {
+            val keyboard = TextKeyboard(context, ThemePreset.PixelLight, ime, isPreview = true,
+                previewEnglishLayout = false, previewUppercaseLetters = uppercase, previewLayout = rows)
+            fun labels() = keyboard.allViews.filterIsInstance<AltTextKeyView>().map { it.mainText.text.toString() }.toList()
+            try {
+                keyboard.onInputMethodUpdate(ime)
+                val macro = if (uppercase == true) "A B C" else "a b c"
+                val normal = if (uppercase == true) "W E" else "w e"
+                val composing = if (uppercase == true) "X C" else "x c"
+                assertEquals(listOf(normal, macro, "j J"), labels())
+                keyboard.onCompositionStateChanged(true)
+                assertEquals(listOf(composing, macro, "j J"), labels())
+                keyboard.onCompositionStateChanged(false)
+                assertEquals(listOf(normal, macro, "j J"), labels())
+            } finally {
+                keyboard.onDetach()
             }
         }
     }

@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Build
 import android.util.LruCache
 import android.util.Patterns
+import android.view.Menu
+import android.view.View
 import android.view.ViewGroup
 import android.widget.PopupMenu
 import androidx.core.net.toUri
@@ -24,11 +26,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
+import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardFolder
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.utils.DeviceUtil
 import org.fcitx.fcitx5.android.utils.item
 import org.fcitx.fcitx5.android.utils.loadThumbnailBitmap
 import org.fcitx.fcitx5.android.utils.queryFileName
+import org.fcitx.fcitx5.android.utils.subMenu
 import splitties.resources.styledColor
 import kotlin.math.min
 
@@ -189,15 +193,12 @@ abstract class ClipboardAdapter(
                 onPaste(entry)
             }
         }
-        if (entry.pinned) {
-            menu.item(R.string.remove_from_favorites, R.drawable.ic_outline_push_pin_24, iconTint) {
-                onUnpin(entry.id)
-            }
-        } else {
-            menu.item(R.string.add_to_favorites, R.drawable.ic_baseline_push_pin_24, iconTint) {
-                onPin(entry.id)
-            }
-        }
+        menu.item(
+            if (entry.pinned) R.string.clipboard_unpin else R.string.clipboard_pin,
+            if (entry.pinned) R.drawable.ic_outline_push_pin_24 else R.drawable.ic_baseline_push_pin_24,
+            iconTint
+        ) { onSetPinned(entry, !entry.pinned) }
+        addFavoriteDestinationActions(menu, anchor.context, entry, iconTint)
         if (!isUriEntry) {
             menu.item(R.string.edit, R.drawable.ic_baseline_edit_24, iconTint) {
                 onEdit(entry.id)
@@ -241,7 +242,7 @@ abstract class ClipboardAdapter(
             }
         }
         menu.item(R.string.delete, R.drawable.ic_baseline_delete_24, iconTint) {
-            onDelete(entry.id)
+            onDelete(entry)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !DeviceUtil.isSamsungOneUI && !DeviceUtil.isFlyme) {
             popup.setForceShowIcon(true)
@@ -252,6 +253,32 @@ abstract class ClipboardAdapter(
         popupMenu?.dismiss()
         popupMenu = popup
         popup.show()
+    }
+
+    internal fun addFavoriteDestinationActions(menu: Menu, context: Context, entry: ClipboardEntry, iconTint: Int) {
+        val destinations = favoriteFolders().filter { it.id != entry.folderId }
+        when (destinations.size) {
+            0 -> return
+            1 -> {
+                val folder = destinations.single()
+                val title = if (entry.isFavorite()) {
+                    context.getString(R.string.clipboard_move_to_named_folder, folder.name)
+                } else {
+                    context.getString(R.string.add_to_favorites)
+                }
+                menu.item(title, R.drawable.ic_settings_line_folder, iconTint) {
+                    onMoveToFolder(entry, folder.id)
+                }
+            }
+            else -> {
+                val title = if (entry.isFavorite()) R.string.clipboard_move_to_folder else R.string.clipboard_save_to_folder
+                menu.subMenu(title, R.drawable.ic_settings_line_folder, iconTint) {
+                    destinations.forEach { folder ->
+                        item(folder.name) { onMoveToFolder(entry, folder.id) }
+                    }
+                }
+            }
+        }
     }
 
     override fun onViewRecycled(holder: ViewHolder) {
@@ -271,9 +298,11 @@ abstract class ClipboardAdapter(
 
     abstract fun onPaste(entry: ClipboardEntry)
 
-    abstract fun onPin(id: Int)
+    abstract fun onSetPinned(entry: ClipboardEntry, pinned: Boolean)
 
-    abstract fun onUnpin(id: Int)
+    abstract fun favoriteFolders(): List<ClipboardFolder>
+
+    abstract fun onMoveToFolder(entry: ClipboardEntry, destinationId: Int)
 
     abstract fun onEdit(id: Int)
 
@@ -295,7 +324,7 @@ abstract class ClipboardAdapter(
 
     abstract fun onViewImage(uri: Uri)
 
-    abstract fun onDelete(id: Int)
+    abstract fun onDelete(entry: ClipboardEntry)
 
     private fun compactUriLabel(context: Context, entry: ClipboardEntry): String {
         val uri = runCatching { Uri.parse(entry.text) }.getOrNull()

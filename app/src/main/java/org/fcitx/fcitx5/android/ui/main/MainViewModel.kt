@@ -4,10 +4,14 @@
  */
 package org.fcitx.fcitx5.android.ui.main
 
+import android.content.Context
+import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
+import org.fcitx.fcitx5.android.core.FcitxLifecycle
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
+import org.fcitx.fcitx5.android.ui.main.settings.PreferenceScreenFactory
 
 class MainViewModel : ViewModel() {
     enum class ButtonMode { NONE, EDIT, DELETE }
@@ -15,6 +19,25 @@ class MainViewModel : ViewModel() {
     val toolbarButton = MutableLiveData(ButtonMode.NONE)
 
     val fcitx: FcitxConnection = FcitxDaemon.connect(javaClass.name)
+
+    internal enum class RimeMaintenance(val path: String) {
+        Deploy("deploy"),
+        Sync("sync"),
+    }
+
+    private val maintenanceInProgress = MutableLiveData<RimeMaintenance?>(null)
+    internal val rimeMaintenanceInProgress: LiveData<RimeMaintenance?> get() = maintenanceInProgress
+
+    internal val canRunRimeMaintenance: Boolean
+        get() = maintenanceInProgress.value == null &&
+            (fcitx.lifecycleState?.value ?: FcitxLifecycle.State.READY) == FcitxLifecycle.State.READY
+
+    internal fun requestRimeMaintenance(context: Context, action: RimeMaintenance) {
+        if (!canRunRimeMaintenance) return
+        maintenanceInProgress.value = action
+        PreferenceScreenFactory.runAddonAction(context, "rime", action.path)
+            .invokeOnCompletion { maintenanceInProgress.postValue(null) }
+    }
 
     /**
      * 搜索跳转后需要滚动到的偏好键。

@@ -8,7 +8,6 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
-import android.os.Build
 import android.os.Looper
 import android.os.UserManager
 import androidx.core.content.ContextCompat
@@ -77,8 +76,7 @@ class DirectBootStartupTest {
     /** Robolectric does not enforce Android's CE lock, so enforce it at the Context boundary. */
     private class StorageContext(base: Context, val access: StorageAccess) :
         ContextWrapper(hostDatabaseContext(base)) {
-        private val unlocked get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.N ||
-            getSystemService(UserManager::class.java).isUserUnlocked
+        private val unlocked get() = getSystemService(UserManager::class.java).isUserUnlocked
 
         private fun checkCredentialStorage(operation: String) {
             if (!unlocked && !isDeviceProtectedStorage) {
@@ -296,30 +294,11 @@ class DirectBootStartupTest {
         assertEquals(0, access.externalReads)
     }
 
-    @Test @Config(sdk = [23]) fun androidMarshmallowDoesNotUseDeviceProtectedStorage() {
-        val app = startApplication(StorageContext(RuntimeEnvironment.getApplication(), StorageAccess()))
-        assertFalse(app.isDirectBootMode)
-        assertNull(app.directBootLayoutSync)
-        assertNull(UserConfigFiles.directBootTextKeyboardLayoutJson())
-    }
-
     @Test fun malformedSnapshotKeysFallBackToBuiltinPasswordKeyboard() {
-        val base = RuntimeEnvironment.getApplication()
-        File(base.createDeviceProtectedStorageContext().filesDir,
-            "direct_boot_keyboard/TextKeyboardLayout.json").apply {
-            parentFile!!.mkdirs()
-            writeText("""{"rime":{"default":[[{"type":"AlphabetKey","main":"a","alt":""}]]}}""")
-        }
-        shadowOf(base.getSystemService(UserManager::class.java)).setUserUnlocked(false)
-        val access = StorageAccess()
-        startApplication(StorageContext(base, access))
-        TextKeyboard.setPasswordDefaultLayout(true)
-        try {
-            val actual = passwordLetterTaps()
-            assertEquals("qwertyuiopasdfghjklzxcvbnm", actual)
-        } finally { TextKeyboard.setPasswordDefaultLayout(false) }
-        assertTrue(access.credentialReads.isEmpty())
-        assertEquals(0, access.externalReads)
+        assertLockedPasswordLayout(
+            """{"rime":{"default":[[{"type":"AlphabetKey","main":"","alt":"1"}]]}}""",
+            "qwertyuiopasdfghjklzxcvbnm"
+        )
     }
 
     @Test fun unlockingDuringReceiverRegistrationSelectsCredentialStorageImmediately() {
@@ -344,14 +323,12 @@ class DirectBootStartupTest {
     @Test fun placeholderOnlyCandidateFallsThroughToAnInteractiveCustomLayout() {
         assertLockedPasswordLayout(
             """{"rime":{"default":[[{"type":"PlaceholderKey"}]]},
-                "default":[[{"type":"PlaceholderKey"},{"type":"AlphabetKey","main":"z","alt":"1"}]]}""",
+                "default":[[{"type":"PlaceholderKey"},{"type":"AlphabetKey","main":"z","alt":""}]]}""",
             "z"
         )
     }
 
-    // Verify the actual tap actions, not the concrete key class or its display label.
-    // The built-in Watercolor layout uses single-key macros for its alphabet, and
-    // AlphabetKey for slash. Neither a decorative label nor punctuation is a letter.
+    // Read the letter sent by each tap, including one-key macros in older layouts.
     private fun passwordLetterTaps(): String =
         TextKeyboard.getLayout(TextKeyboardLayoutState()).flatten().mapNotNull { key ->
             val action = key.behaviors.filterIsInstance<KeyDef.Behavior.Press>().singleOrNull()?.action

@@ -9,6 +9,7 @@ import org.fcitx.fcitx5.android.ui.common.setSettingsChoices
 
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.TextInputLayout
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorUi
 
 import android.content.Intent
@@ -30,6 +31,10 @@ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.SystemColorResourceId
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemeMonet
+import org.fcitx.fcitx5.android.input.keyboard.alphabetMainForEditing
+import org.fcitx.fcitx5.android.input.keyboard.customSharedMacroLabel
+import org.fcitx.fcitx5.android.input.keyboard.normalizeSharedKeyLetters
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.KeyboardEditorUiBuilder.Companion.SHARED_KEY_TYPE
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SystemColorResourcePickerDialog
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeColorEditorActivity
@@ -145,7 +150,9 @@ class KeyEditorForm(
     private lateinit var typeSpinner: Spinner
     private lateinit var fieldsContainer: LinearLayout
     private var selectedType: String = "AlphabetKey"
+    private val storageType get() = if (selectedType == SHARED_KEY_TYPE) "MacroKey" else selectedType
     private var splitAfterCheckBox: android.widget.CheckBox? = null
+    private var sharedLettersEdit: EditText? = null
 
     private var alphabetMainEdit: EditText? = null
     private var alphabetAltEdit: EditText? = null
@@ -199,21 +206,7 @@ class KeyEditorForm(
      */
     private var placeholderCustomColor: Boolean = false
 
-    private var macroTapStepsData: List<Any> = emptyList()
-    private var macroSwipeUpStepsData: List<Any> = emptyList()
-    private var macroSwipeDownStepsData: List<Any> = emptyList()
-    private var macroLongPressStepsData: List<Any> = emptyList()
-    private var nonMacroSwipeUpStepsData: List<Any> = emptyList()
-    private var nonMacroSwipeDownStepsData: List<Any> = emptyList()
-    private var nonMacroSwipeStepsData: List<Any> = emptyList()
-    private var macroEditCallback: ((List<Any>) -> Unit)? = null
-
-    /**
-     * Which macro slot ("tap"/"swipe"/"longPress") the open macro editor is editing.
-     *
-     * [macroEditCallback] dies with this form instance, so the slot is also persisted:
-     * a result that arrives after recreation is applied via [applyMacroStepsToSlot].
-     */
+    // The slot also identifies results delivered after the form has been recreated.
     private var pendingMacroEventType: String? = null
     private var baselineKeySnapshot: String = ""
     private var lastPublishedSnapshot: String = ""
@@ -270,16 +263,13 @@ class KeyEditorForm(
     )
 
     fun acceptMacroResult(result: androidx.activity.result.ActivityResult) {
-        val callback = macroEditCallback
         val data = result.data
         val slot = data?.getStringExtra(MacroEditorDialogFragment.EXTRA_TARGET_TOKEN) ?: pendingMacroEventType
-        macroEditCallback = null
         pendingMacroEventType = null
         if (result.resultCode != android.app.Activity.RESULT_OK) return
         data ?: return
         val steps = data.serializable<ArrayList<Map<*, *>>>(MacroEditorDialogFragment.EXTRA_MACRO_RESULT) ?: return
-        val resolved = steps.map { it as Any }
-        if (callback != null) callback(resolved) else if (slot != null) applyMacroStepsToSlot(slot, resolved)
+        if (slot != null) applyMacroStepsToSlot(slot, steps)
     }
 
     fun acceptColorResult(result: ThemeColorEditorActivity.EditorResult?) {
@@ -337,9 +327,9 @@ class KeyEditorForm(
         inheritedBaseKeyColorData = serializableExtraCompat<HashMap<String, Any?>>(intent, EXTRA_BASE_KEY_COLOR_DATA)
             ?.toMutableMap()
             ?: mutableMapOf()
-        selectedType = intent.getStringExtra(EXTRA_FIXED_TYPE)
-            ?: keyData["type"] as? String
-            ?: "AlphabetKey"
+        val type = intent.getStringExtra(EXTRA_FIXED_TYPE) ?: keyData["type"] as? String ?: "AlphabetKey"
+        val sharedLetters = (keyData["sharedLetters"] as? List<*>)?.let(::normalizeSharedKeyLetters)
+        selectedType = if (type == "MacroKey" && !sharedLetters.isNullOrEmpty()) SHARED_KEY_TYPE else type
         keyData["type"] = selectedType
         // 占位键的「自定义颜色」开关：显式写了 transparent=false 就是开着；此外只要这份
         // 键数据里**本来就有颜色取值**（手写 JSON 的情况，用户可能没写 transparent），
@@ -358,7 +348,7 @@ class KeyEditorForm(
 
     private fun buildForm() {
         contentContainer.removeAllViews()
-        typeSpinner = uiBuilder.setupTypeSpinner(contentContainer, keyData)
+        typeSpinner = uiBuilder.setupTypeSpinner(contentContainer, selectedType)
         if (lockTypeSelection) {
             typeSpinner.isEnabled = false
             typeSpinner.alpha = 0.6f
@@ -401,6 +391,7 @@ class KeyEditorForm(
 
         fieldsContainer.removeAllViews()
         splitAfterCheckBox = null
+        sharedLettersEdit = null
         alphabetMainEdit = null
         alphabetAltEdit = null
         alphabetWeightEdit = null
@@ -428,11 +419,6 @@ class KeyEditorForm(
         placeholderMainEdit = null
         placeholderAltEdit = null
         placeholderWeightEdit = null
-        nonMacroSwipeStepsData = emptyList()
-        nonMacroSwipeUpStepsData = emptyList()
-        nonMacroSwipeDownStepsData = emptyList()
-        macroSwipeUpStepsData = emptyList()
-        macroSwipeDownStepsData = emptyList()
 
         initDisplayText(
             keyData,
@@ -457,11 +443,11 @@ class KeyEditorForm(
             macroDisplayTextModeItems.addAll(items)
         }
 
-        when (selectedType) {
+        when (storageType) {
             "AlphabetKey" -> {
                 val mainEdit = uiBuilder.createEditField(
                     getString(R.string.text_keyboard_layout_key_main),
-                    keyData["main"] as? String ?: ""
+                    alphabetMainForEditing((keyData["main"] as? String).orEmpty(), keyData["literalMain"] == true)
                 )
                 val altEdit = uiBuilder.createEditField(
                     getString(R.string.text_keyboard_layout_key_alt),
@@ -469,6 +455,7 @@ class KeyEditorForm(
                 )
                 fieldsContainer.addView(mainEdit.first)
                 fieldsContainer.addView(altEdit.first)
+                addSharedLettersField(required = false)
                 if (!disableWeightEditing) {
                     val weightEdit = uiBuilder.createEditField(
                         getString(R.string.text_keyboard_layout_key_weight),
@@ -540,39 +527,6 @@ class KeyEditorForm(
 
                 addDirectionalSwipeLabelEditors(keyData)
 
-                val (swipeUpMacroSteps, swipeDownMacroSteps) = directionalSwipeStepsOf(keyData)
-                nonMacroSwipeUpStepsData = swipeUpMacroSteps
-                nonMacroSwipeDownStepsData = swipeDownMacroSteps
-                createMacroEditorButton(
-                    title = getString(R.string.text_keyboard_layout_macro_swipe_up_event),
-                    previewText = buildMacroPreview(swipeUpMacroSteps),
-                    onClick = {
-                        openMacroEditor(nonMacroSwipeUpStepsData, getString(R.string.text_keyboard_layout_macro_swipe_up_event), SLOT_SWIPE_UP) { newSteps ->
-                            val draft = buildDraftKeyData()
-                            nonMacroSwipeUpStepsData = newSteps
-                            applyDirectionalSwipeDraft(draft, nonMacroSwipeUpStepsData, nonMacroSwipeDownStepsData)
-                            appendDirectionalSwipeLabels(draft)
-                            keyData = draft
-                            rebuildFields()
-                            updateActionButtonState()
-                        }
-                    }
-                ).forEach { fieldsContainer.addView(it) }
-                createMacroEditorButton(
-                    title = getString(R.string.text_keyboard_layout_macro_swipe_down_event),
-                    previewText = buildMacroPreview(swipeDownMacroSteps),
-                    onClick = {
-                        openMacroEditor(nonMacroSwipeDownStepsData, getString(R.string.text_keyboard_layout_macro_swipe_down_event), SLOT_SWIPE_DOWN) { newSteps ->
-                            val draft = buildDraftKeyData()
-                            nonMacroSwipeDownStepsData = newSteps
-                            applyDirectionalSwipeDraft(draft, nonMacroSwipeUpStepsData, nonMacroSwipeDownStepsData)
-                            appendDirectionalSwipeLabels(draft)
-                            keyData = draft
-                            rebuildFields()
-                            updateActionButtonState()
-                        }
-                    }
-                ).forEach { fieldsContainer.addView(it) }
             }
 
             "SymbolKey" -> {
@@ -593,46 +547,22 @@ class KeyEditorForm(
 
                 addDirectionalSwipeLabelEditors(keyData)
 
-                val (swipeUpMacroSteps, swipeDownMacroSteps) = directionalSwipeStepsOf(keyData)
-                nonMacroSwipeUpStepsData = swipeUpMacroSteps
-                nonMacroSwipeDownStepsData = swipeDownMacroSteps
-                createMacroEditorButton(
-                    title = getString(R.string.text_keyboard_layout_macro_swipe_up_event),
-                    previewText = buildMacroPreview(swipeUpMacroSteps),
-                    onClick = {
-                        openMacroEditor(nonMacroSwipeUpStepsData, getString(R.string.text_keyboard_layout_macro_swipe_up_event), SLOT_SWIPE_UP) { newSteps ->
-                            val draft = buildDraftKeyData()
-                            nonMacroSwipeUpStepsData = newSteps
-                            applyDirectionalSwipeDraft(draft, nonMacroSwipeUpStepsData, nonMacroSwipeDownStepsData)
-                            appendDirectionalSwipeLabels(draft)
-                            keyData = draft
-                            rebuildFields()
-                            updateActionButtonState()
-                        }
-                    }
-                ).forEach { fieldsContainer.addView(it) }
-                createMacroEditorButton(
-                    title = getString(R.string.text_keyboard_layout_macro_swipe_down_event),
-                    previewText = buildMacroPreview(swipeDownMacroSteps),
-                    onClick = {
-                        openMacroEditor(nonMacroSwipeDownStepsData, getString(R.string.text_keyboard_layout_macro_swipe_down_event), SLOT_SWIPE_DOWN) { newSteps ->
-                            val draft = buildDraftKeyData()
-                            nonMacroSwipeDownStepsData = newSteps
-                            applyDirectionalSwipeDraft(draft, nonMacroSwipeUpStepsData, nonMacroSwipeDownStepsData)
-                            appendDirectionalSwipeLabels(draft)
-                            keyData = draft
-                            rebuildFields()
-                            updateActionButtonState()
-                        }
-                    }
-                ).forEach { fieldsContainer.addView(it) }
             }
 
             "MacroKey" -> {
+                val isSharedKey = selectedType == SHARED_KEY_TYPE
+                if (isSharedKey) addSharedLettersField(required = true)
+                val rawLabel = keyData["label"] as? String
+                val label = if (isSharedKey) customSharedMacroLabel(rawLabel, keyData["sharedLetters"] as? List<*>)
+                    else rawLabel
                 val labelEdit = uiBuilder.createEditField(
                     getString(R.string.text_keyboard_layout_key_label),
-                    keyData["label"] as? String ?: ""
+                    label.orEmpty()
                 )
+                if (isSharedKey) {
+                    (labelEdit.first.getChildAt(0) as TextInputLayout).placeholderText =
+                        getString(R.string.layout_editor_shared_key_label_hint)
+                }
                 val longPressLabelEdit = uiBuilder.createEditField(
                     getString(R.string.text_keyboard_layout_longpress_label),
                     keyData["longPressLabel"] as? String ?: ""
@@ -679,77 +609,6 @@ class KeyEditorForm(
                     }
                 )
 
-                val tapAction = keyData["tap"] as? Map<*, *>
-                val longPressAction = keyData["longPress"] as? Map<*, *>
-                val (swipeUpMacroSteps, swipeDownMacroSteps) = directionalSwipeStepsOf(keyData)
-
-                val tapMacroSteps = (tapAction?.get("macro") as? List<*>)?.filterNotNull() ?: emptyList()
-                val longPressMacroSteps = (longPressAction?.get("macro") as? List<*>)?.filterNotNull() ?: emptyList()
-
-                macroTapStepsData = tapMacroSteps
-                macroSwipeUpStepsData = swipeUpMacroSteps
-                macroSwipeDownStepsData = swipeDownMacroSteps
-                macroLongPressStepsData = longPressMacroSteps
-
-                createMacroEditorButton(
-                    title = getString(R.string.text_keyboard_layout_macro_tap_event),
-                    previewText = buildMacroPreview(tapMacroSteps),
-                    onClick = {
-                        openMacroEditor(macroTapStepsData, getString(R.string.text_keyboard_layout_macro_tap_event), SLOT_TAP) { newSteps ->
-                            val draft = buildDraftKeyData()
-                            macroTapStepsData = newSteps
-                            draft["tap"] = mapOf("macro" to newSteps)
-                            keyData = draft
-                            rebuildFields()
-                            updateActionButtonState()
-                        }
-                    }
-                ).forEach { fieldsContainer.addView(it) }
-
-                createMacroEditorButton(
-                    title = getString(R.string.text_keyboard_layout_macro_swipe_up_event),
-                    previewText = buildMacroPreview(swipeUpMacroSteps),
-                    onClick = {
-                        openMacroEditor(macroSwipeUpStepsData, getString(R.string.text_keyboard_layout_macro_swipe_up_event), SLOT_SWIPE_UP) { newSteps ->
-                            val draft = buildDraftKeyData()
-                            macroSwipeUpStepsData = newSteps
-                            applyDirectionalSwipeDraft(draft, macroSwipeUpStepsData, macroSwipeDownStepsData)
-                            keyData = draft
-                            rebuildFields()
-                            updateActionButtonState()
-                        }
-                    }
-                ).forEach { fieldsContainer.addView(it) }
-
-                createMacroEditorButton(
-                    title = getString(R.string.text_keyboard_layout_macro_swipe_down_event),
-                    previewText = buildMacroPreview(swipeDownMacroSteps),
-                    onClick = {
-                        openMacroEditor(macroSwipeDownStepsData, getString(R.string.text_keyboard_layout_macro_swipe_down_event), SLOT_SWIPE_DOWN) { newSteps ->
-                            val draft = buildDraftKeyData()
-                            macroSwipeDownStepsData = newSteps
-                            applyDirectionalSwipeDraft(draft, macroSwipeUpStepsData, macroSwipeDownStepsData)
-                            keyData = draft
-                            rebuildFields()
-                            updateActionButtonState()
-                        }
-                    }
-                ).forEach { fieldsContainer.addView(it) }
-
-                createMacroEditorButton(
-                    title = getString(R.string.text_keyboard_layout_macro_longpress_event),
-                    previewText = buildMacroPreview(longPressMacroSteps),
-                    onClick = {
-                        openMacroEditor(macroLongPressStepsData, getString(R.string.text_keyboard_layout_macro_longpress_event), SLOT_LONG_PRESS) { newSteps ->
-                            val draft = buildDraftKeyData()
-                            macroLongPressStepsData = newSteps
-                            draft["longPress"] = mapOf("macro" to newSteps)
-                            keyData = draft
-                            rebuildFields()
-                            updateActionButtonState()
-                        }
-                    }
-                ).forEach { fieldsContainer.addView(it) }
             }
 
             "CapsKey", "ReturnKey", "BackspaceKey" -> {
@@ -764,39 +623,6 @@ class KeyEditorForm(
 
                 addDirectionalSwipeLabelEditors(keyData)
 
-                val (swipeUpMacroSteps, swipeDownMacroSteps) = directionalSwipeStepsOf(keyData)
-                nonMacroSwipeUpStepsData = swipeUpMacroSteps
-                nonMacroSwipeDownStepsData = swipeDownMacroSteps
-                createMacroEditorButton(
-                    title = getString(R.string.text_keyboard_layout_macro_swipe_up_event),
-                    previewText = buildMacroPreview(swipeUpMacroSteps),
-                    onClick = {
-                        openMacroEditor(nonMacroSwipeUpStepsData, getString(R.string.text_keyboard_layout_macro_swipe_up_event), SLOT_SWIPE_UP) { newSteps ->
-                            val draft = buildDraftKeyData()
-                            nonMacroSwipeUpStepsData = newSteps
-                            applyDirectionalSwipeDraft(draft, nonMacroSwipeUpStepsData, nonMacroSwipeDownStepsData)
-                            appendDirectionalSwipeLabels(draft)
-                            keyData = draft
-                            rebuildFields()
-                            updateActionButtonState()
-                        }
-                    }
-                ).forEach { fieldsContainer.addView(it) }
-                createMacroEditorButton(
-                    title = getString(R.string.text_keyboard_layout_macro_swipe_down_event),
-                    previewText = buildMacroPreview(swipeDownMacroSteps),
-                    onClick = {
-                        openMacroEditor(nonMacroSwipeDownStepsData, getString(R.string.text_keyboard_layout_macro_swipe_down_event), SLOT_SWIPE_DOWN) { newSteps ->
-                            val draft = buildDraftKeyData()
-                            nonMacroSwipeDownStepsData = newSteps
-                            applyDirectionalSwipeDraft(draft, nonMacroSwipeUpStepsData, nonMacroSwipeDownStepsData)
-                            appendDirectionalSwipeLabels(draft)
-                            keyData = draft
-                            rebuildFields()
-                            updateActionButtonState()
-                        }
-                    }
-                ).forEach { fieldsContainer.addView(it) }
             }
 
             "CommaKey", "LanguageKey" -> {
@@ -833,44 +659,14 @@ class KeyEditorForm(
                     )
                 )
 
-                val swipeLabelEdit = uiBuilder.createEditField(
-                    getString(R.string.text_keyboard_layout_swipe_label),
-                    keyData["swipeLabel"] as? String ?: ""
-                )
-                nonMacroSwipeLabelEdit = swipeLabelEdit.second
-                fieldsContainer.addView(swipeLabelEdit.first)
-
-                // 空格键的划动动作与「滑动空格键移动光标」开关互斥：开关开启时光标手势
-                // 完全接管，这里的配置不生效。显式提示，避免用户以为配置丢了。
-                // 它解释的是划动动作，所以归到「动作」区并紧跟划动标签；留在内容区会被
-                // 当成空格键标签的说明（tag=1 即动作区，见 organizeFields）。
-                fieldsContainer.addView(
-                    uiBuilder.createNoticeField(
-                        getString(R.string.text_keyboard_layout_space_swipe_hint)
-                    ).apply { tag = 1 }
-                )
-
-                val swipeAction = keyData["swipe"] as? Map<*, *>
-                val swipeMacroSteps = (swipeAction?.get("macro") as? List<*>)?.filterNotNull() ?: emptyList()
-                nonMacroSwipeStepsData = swipeMacroSteps
-                createMacroEditorButton(
-                    title = getString(R.string.text_keyboard_layout_macro_swipe_event),
-                    previewText = buildMacroPreview(swipeMacroSteps),
-                    onClick = {
-                        openMacroEditor(nonMacroSwipeStepsData, getString(R.string.text_keyboard_layout_macro_swipe_event), SLOT_SWIPE) { newSteps ->
-                            val draft = buildDraftKeyData()
-                            nonMacroSwipeStepsData = newSteps
-                            if (newSteps.isNotEmpty()) {
-                                draft["swipe"] = mapOf("macro" to newSteps)
-                            } else {
-                                draft.remove("swipe")
-                            }
-                            keyData = draft
-                            rebuildFields()
-                            updateActionButtonState()
-                        }
-                    }
-                ).forEach { fieldsContainer.addView(it) }
+                if (keyData.containsKey("swipeLabel") || keyData.containsKey(SLOT_SWIPE)) {
+                    val swipeLabelEdit = uiBuilder.createEditField(
+                        getString(R.string.text_keyboard_layout_swipe_label),
+                        keyData["swipeLabel"] as? String ?: ""
+                    )
+                    nonMacroSwipeLabelEdit = swipeLabelEdit.second
+                    fieldsContainer.addView(swipeLabelEdit.first)
+                }
             }
 
             "NumPadKey" -> {
@@ -970,6 +766,9 @@ class KeyEditorForm(
             }
         }
 
+        if (storageType == "AlphabetKey" || storageType == "SpaceKey") addDirectionalSwipeLabelEditors(keyData)
+        renderMacroActions()
+
         if (!composeOverrideEditorMode) {
             val appearanceStart = fieldsContainer.childCount
             splitAfterCheckBox = uiBuilder.createSplitBoundaryCheckbox(
@@ -978,10 +777,8 @@ class KeyEditorForm(
                 setOnCheckedChangeListener { _, _ -> updateActionButtonState() }
             }
             for (i in appearanceStart until fieldsContainer.childCount) fieldsContainer.getChildAt(i).tag = 2
-            // 空白占位键不显示「合成态按键」入口：它不可点击，永远进不了合成态，
-            // 那个入口只会误导用户去配一个永远不会生效的东西。
             val start = fieldsContainer.childCount
-            if (selectedType != "PlaceholderKey") renderComposeOverrideEditorEntry()
+            renderComposeOverrideEditorEntry()
             for (i in start until fieldsContainer.childCount) fieldsContainer.getChildAt(i).tag = 1
         } else {
             val start = fieldsContainer.childCount
@@ -1119,7 +916,11 @@ class KeyEditorForm(
     private fun openComposeOverrideEditor() {
         persistCurrentDraft()
         val hasOverride = composeOverrideData != null
-        val editorData = (composeOverrideData ?: mutableMapOf()).toMutableMap()
+        val editorData = (composeOverrideData ?: keyData).toMutableMap()
+        if (!hasOverride) {
+            listOf("composeOverride", "splitAfter", "splitRowDisabled", "rowHeightPercent", "weight", "iconSlot")
+                .forEach(editorData::remove)
+        }
         if (editorData["type"] == null) {
             editorData["type"] = selectedType
         }
@@ -1144,6 +945,28 @@ class KeyEditorForm(
         keyData.putAll(draft)
     }
 
+    private fun addSharedLettersField(required: Boolean) {
+        val label = if (required) R.string.layout_editor_shared_letters
+            else R.string.layout_editor_shared_letters_optional
+        val letters = (keyData["sharedLetters"] as? List<*>)?.joinToString(" ")
+        val (container, edit) = uiBuilder.createEditField(getString(label), letters.orEmpty())
+        (container.getChildAt(0) as TextInputLayout).helperText =
+            getString(R.string.layout_editor_shared_letters_hint)
+        sharedLettersEdit = edit
+        fieldsContainer.addView(container)
+    }
+
+    private fun readSharedLettersField(): List<String>? = sharedLettersEdit?.text
+        ?.filterNot { it.isWhitespace() || it == ',' || it == '，' }
+        ?.map { it.toString() }
+
+    private fun appendSharedLetters(key: MutableMap<String, Any?>, letters: List<String>?) {
+        if (storageType != "AlphabetKey" && storageType != "MacroKey") return
+        if (!letters.isNullOrEmpty() || "sharedLetters" in keyData) {
+            key["sharedLetters"] = letters.orEmpty()
+        }
+    }
+
     fun saveState(outState: Bundle) {
         // Snapshot the draft (including edits typed into fields) so a rotation does not throw
         // it away and silently fall back to the values passed in the Intent.
@@ -1164,15 +987,6 @@ class KeyEditorForm(
         composeOverrideData = (keyData["composeOverride"] as? Map<*, *>)?.let { map ->
             map.entries.associate { (k, v) -> k.toString() to v }.toMutableMap()
         }
-        macroTapStepsData = macroStepsOf(keyData["tap"])
-        val (macroSwipeUpSteps, macroSwipeDownSteps) = directionalSwipeStepsOf(keyData)
-        macroSwipeUpStepsData = macroSwipeUpSteps
-        macroSwipeDownStepsData = macroSwipeDownSteps
-        macroLongPressStepsData = macroStepsOf(keyData["longPress"])
-        nonMacroSwipeStepsData = macroStepsOf(keyData["swipe"])
-        val (nonMacroSwipeUpSteps, nonMacroSwipeDownSteps) = directionalSwipeStepsOf(keyData)
-        nonMacroSwipeUpStepsData = nonMacroSwipeUpSteps
-        nonMacroSwipeDownStepsData = nonMacroSwipeDownSteps
     }
 
     private fun macroStepsOf(action: Any?): List<Any> =
@@ -1206,33 +1020,13 @@ class KeyEditorForm(
         return !targetsUp
     }
 
-    private fun directionalSwipeStepsOf(keyData: Map<String, Any?>): Pair<List<Any>, List<Any>> {
-        val up = macroStepsOf(keyData["swipeUp"])
-        val down = macroStepsOf(keyData["swipeDown"])
-        val hasDirectional = keyData.containsKey("swipeUp") || keyData.containsKey("swipeDown")
-        if (hasDirectional) return up to down
-        val legacy = macroStepsOf(keyData["swipe"])
-        return if (legacySwipeToDown(keyData)) emptyList<Any>() to legacy else legacy to emptyList()
-    }
-
-    private fun applyDirectionalSwipeDraft(
-        draft: MutableMap<String, Any?>,
-        upSteps: List<Any>,
-        downSteps: List<Any>
-    ) {
-        draft.remove("swipe")
-        if (upSteps.isNotEmpty()) draft["swipeUp"] = mapOf("macro" to upSteps)
-        else draft.remove("swipeUp")
-        if (downSteps.isNotEmpty()) draft["swipeDown"] = mapOf("macro" to downSteps)
-        else draft.remove("swipeDown")
-    }
-
     private fun addDirectionalSwipeLabelEditors(keyData: Map<String, Any?>) {
         val hasDirectionalLabel = keyData.containsKey("swipeUpLabel") || keyData.containsKey("swipeDownLabel")
-        val legacyLabel = if (keyData["type"] == "MacroKey") {
-            keyData["altLabel"] as? String
-        } else {
-            keyData["swipeLabel"] as? String
+        val type = keyData["type"]
+        val legacyLabel = when (type) {
+            "MacroKey", SHARED_KEY_TYPE -> keyData["altLabel"] as? String
+            "SpaceKey" -> null // The legacy label has its own field on a space key.
+            else -> keyData["swipeLabel"] as? String
         }
         val upLabel = keyData["swipeUpLabel"] as? String
             ?: if (!hasDirectionalLabel && !legacySwipeToDown(keyData)) legacyLabel.orEmpty() else ""
@@ -1252,28 +1046,20 @@ class KeyEditorForm(
         fieldsContainer.addView(down.first)
     }
 
-    // The editor displays old ordinary slots in their current effective position.
-    // Changing unrelated attributes must not silently pin them to that direction.
-    private fun preserveOrdinarySwipe(draft: MutableMap<String, Any?>) {
-        if (selectedType != keyData["type"] ||
-            selectedType !in setOf("MacroKey", "CapsKey", "LayoutSwitchKey", "SymbolKey", "ReturnKey", "BackspaceKey")) return
-        val slots = listOf("swipeUp", "swipeDown", "swipeUpLabel", "swipeDownLabel")
-        if (slots.any { keyData.containsKey(it) }) return
-        val labelKey = if (selectedType == "MacroKey") "altLabel" else "swipeLabel"
+    // If the projected directional label was untouched, retain the old position-following field.
+    private fun preserveOrdinarySwipeLabel(draft: MutableMap<String, Any?>) {
+        if (selectedType != keyData["type"] || storageType == "SpaceKey") return
+        if ("swipeUpLabel" in keyData || "swipeDownLabel" in keyData) return
+        val labelKey = if (storageType == "MacroKey") "altLabel" else "swipeLabel"
         val label = (keyData[labelKey] as? String)?.trim().orEmpty()
-        val steps = macroStepsOf(keyData["swipe"])
-        if (label.isEmpty() && steps.isEmpty()) return
-        val direction = if (legacySwipeToDown(keyData)) "swipeDown" else "swipeUp"
-        val other = if (direction == "swipeDown") "swipeUp" else "swipeDown"
-        if (draft.containsKey(other) || draft.containsKey(other + "Label")) return
-        if (draft[direction + "Label"].orEmptyString() != label ||
-            macroStepsOf(draft[direction]) != steps) return
-        slots.forEach { draft.remove(it) }
-        if (label.isNotEmpty()) draft[labelKey] = label
-        if (steps.isNotEmpty()) draft["swipe"] = mapOf("macro" to steps)
+        if (label.isEmpty()) return
+        val direction = if (legacySwipeToDown(keyData)) "swipeDownLabel" else "swipeUpLabel"
+        val other = if (direction == "swipeDownLabel") "swipeUpLabel" else "swipeDownLabel"
+        if (draft[direction] == label && other !in draft) {
+            draft.remove(direction)
+            draft[labelKey] = label
+        }
     }
-
-    private fun Any?.orEmptyString(): String = (this as? String).orEmpty()
 
     private fun appendDirectionalSwipeLabels(draft: MutableMap<String, Any?>) {
         draft.remove("swipeLabel")
@@ -1592,12 +1378,13 @@ class KeyEditorForm(
     private fun buildDraftKeyData(): MutableMap<String, Any?> {
         val draft = mutableMapOf<String, Any?>()
         draft["type"] = selectedType
+        appendSharedLetters(draft, readSharedLettersField())
 
-        when (selectedType) {
+        when (storageType) {
             "AlphabetKey" -> {
                 val main = alphabetMainEdit?.text?.toString().orEmpty()
-                val alt = alphabetAltEdit?.text?.toString().orEmpty()
-                if (main.isNotEmpty()) draft["main"] = main
+                val alt = alphabetAltEdit?.text?.toString()?.trim().orEmpty()
+                putAlphabetMain(draft, main)
                 if (alt.isNotEmpty()) draft["alt"] = alt
                 if (!disableWeightEditing) {
                     parseWeight(alphabetWeightEdit?.text?.toString())?.let { draft["weight"] = it }
@@ -1633,27 +1420,27 @@ class KeyEditorForm(
                     ?.value
                     .orEmpty()
                 if (!target.isNullOrEmpty()) draft["subLabel"] = target
-                appendDirectionalSwipeLabels(draft)
+
                 if (!disableWeightEditing) {
                     parseWeight(layoutSwitchWeightEdit?.text?.toString())?.let { draft["weight"] = it }
                 }
-                applyDirectionalSwipeDraft(draft, nonMacroSwipeUpStepsData, nonMacroSwipeDownStepsData)
+
             }
 
             "SymbolKey" -> {
                 val label = symbolLabelEdit?.text?.toString()?.ifEmpty { "." }.orEmpty()
                 if (label.isNotEmpty()) draft["label"] = label
-                appendDirectionalSwipeLabels(draft)
+
                 if (!disableWeightEditing) {
                     parseWeight(symbolWeightEdit?.text?.toString())?.let { draft["weight"] = it }
                 }
-                applyDirectionalSwipeDraft(draft, nonMacroSwipeUpStepsData, nonMacroSwipeDownStepsData)
+
             }
 
             "MacroKey" -> {
                 val baseLabel = macroLabelEdit?.text?.toString().orEmpty()
                 if (baseLabel.isNotEmpty()) draft["label"] = baseLabel
-                appendDirectionalSwipeLabels(draft)
+
                 val longPressLabel = macroLongPressLabelEdit?.text?.toString().orEmpty()
                 if (longPressLabel.isNotEmpty()) draft["longPressLabel"] = longPressLabel
                 if (!disableWeightEditing) {
@@ -1680,23 +1467,16 @@ class KeyEditorForm(
                     }
                 }
 
-                if (macroTapStepsData.isNotEmpty()) {
-                    draft["tap"] = mapOf("macro" to macroTapStepsData)
-                }
 
-                applyDirectionalSwipeDraft(draft, macroSwipeUpStepsData, macroSwipeDownStepsData)
 
-                if (macroLongPressStepsData.isNotEmpty()) {
-                    draft["longPress"] = mapOf("macro" to macroLongPressStepsData)
-                }
             }
 
             "CapsKey", "ReturnKey", "BackspaceKey" -> {
-                appendDirectionalSwipeLabels(draft)
+
                 if (!disableWeightEditing) {
                     parseWeight(simpleWeightEdit?.text?.toString())?.let { draft["weight"] = it }
                 }
-                applyDirectionalSwipeDraft(draft, nonMacroSwipeUpStepsData, nonMacroSwipeDownStepsData)
+
             }
 
             "CommaKey", "LanguageKey" -> {
@@ -1713,9 +1493,6 @@ class KeyEditorForm(
                 if (spaceLabel.isNotEmpty()) draft["label"] = spaceLabel
                 val swipeLabel = nonMacroSwipeLabelEdit?.text?.toString()?.trim().orEmpty()
                 if (swipeLabel.isNotEmpty()) draft["swipeLabel"] = swipeLabel
-                if (nonMacroSwipeStepsData.isNotEmpty()) {
-                    draft["swipe"] = mapOf("macro" to nonMacroSwipeStepsData)
-                }
             }
 
             "NumPadKey" -> {
@@ -1762,7 +1539,7 @@ class KeyEditorForm(
             draft["independentColor"] = independentColor
         }
 
-        preserveOrdinarySwipe(draft)
+        appendMacroActions(draft)
         appendColorOverrides(draft)
 
         return draft
@@ -1824,12 +1601,38 @@ class KeyEditorForm(
         return listOf(row)
     }
 
-    private fun openMacroEditor(
-        initialSteps: List<*>,
-        eventType: String,
-        slot: String,
-        callback: (List<Any>) -> Unit
-    ) {
+    private fun renderMacroActions() {
+        val tapTitle = if (selectedType == SHARED_KEY_TYPE) R.string.layout_editor_shared_key_send
+            else R.string.text_keyboard_layout_macro_tap_event
+        val actions = buildList {
+            add(SLOT_TAP to tapTitle)
+            add(SLOT_SWIPE_UP to R.string.text_keyboard_layout_macro_swipe_up_event)
+            add(SLOT_SWIPE_DOWN to R.string.text_keyboard_layout_macro_swipe_down_event)
+            add(SLOT_LONG_PRESS to R.string.text_keyboard_layout_macro_longpress_event)
+            if (SLOT_SWIPE in keyData) add(SLOT_SWIPE to R.string.text_keyboard_layout_macro_swipe_event)
+        }
+        for ((slot, label) in actions) {
+            val title = getString(label)
+            val steps = macroStepsOf(keyData[slot])
+            createMacroEditorButton(title, buildMacroPreview(steps)) {
+                openMacroEditor(steps, title, slot)
+            }.forEach { fieldsContainer.addView(it) }
+        }
+    }
+
+    private fun putAlphabetMain(key: MutableMap<String, Any?>, main: String) {
+        if (main.isEmpty()) return
+        key["main"] = main
+        if (main != main.lowercase() || keyData["literalMain"] == true) key["literalMain"] = true
+    }
+
+    private fun appendMacroActions(key: MutableMap<String, Any?>) {
+        for (slot in MACRO_SLOTS) keyData[slot]?.let { key[slot] = it }
+        appendDirectionalSwipeLabels(key)
+        preserveOrdinarySwipeLabel(key)
+    }
+
+    private fun openMacroEditor(initialSteps: List<*>, eventType: String, slot: String) {
         persistCurrentDraft()
         pendingMacroEventType = slot
         val intent = Intent()
@@ -1849,68 +1652,14 @@ class KeyEditorForm(
             MacroEditorDialogFragment.EXTRA_LAYOUT_TARGETS,
             ArrayList(availableLayoutTargets)
         )
-        macroEditCallback = callback
         launchMacro(intent)
     }
 
-    /**
-     * Write macro [steps] into the given key slot without going through the dialog callback,
-     * for results that arrive after the host was recreated.
-     */
     private fun applyMacroStepsToSlot(slot: String, steps: List<Any>) {
+        if (slot !in MACRO_SLOTS) return
         val draft = buildDraftKeyData()
-        val isMacroKey = keyData["type"] == "MacroKey"
-        when (slot) {
-            SLOT_TAP -> {
-                macroTapStepsData = steps
-                draft["tap"] = mapOf("macro" to steps)
-            }
-            SLOT_SWIPE_UP -> {
-                if (isMacroKey) {
-                    macroSwipeUpStepsData = steps
-                    applyDirectionalSwipeDraft(
-                        draft,
-                        macroSwipeUpStepsData,
-                        macroSwipeDownStepsData
-                    )
-                } else {
-                    nonMacroSwipeUpStepsData = steps
-                    appendDirectionalSwipeLabels(draft)
-                    applyDirectionalSwipeDraft(
-                        draft,
-                        nonMacroSwipeUpStepsData,
-                        nonMacroSwipeDownStepsData
-                    )
-                }
-            }
-            SLOT_SWIPE_DOWN -> {
-                if (isMacroKey) {
-                    macroSwipeDownStepsData = steps
-                    applyDirectionalSwipeDraft(
-                        draft,
-                        macroSwipeUpStepsData,
-                        macroSwipeDownStepsData
-                    )
-                } else {
-                    nonMacroSwipeDownStepsData = steps
-                    appendDirectionalSwipeLabels(draft)
-                    applyDirectionalSwipeDraft(
-                        draft,
-                        nonMacroSwipeUpStepsData,
-                        nonMacroSwipeDownStepsData
-                    )
-                }
-            }
-            SLOT_SWIPE -> {
-                nonMacroSwipeStepsData = steps
-                if (steps.isNotEmpty()) draft["swipe"] = mapOf("macro" to steps) else draft.remove("swipe")
-            }
-            SLOT_LONG_PRESS -> {
-                macroLongPressStepsData = steps
-                draft["longPress"] = mapOf("macro" to steps)
-            }
-            else -> return
-        }
+        if (steps.isEmpty()) draft.remove(slot)
+        else draft[slot] = mapOf("macro" to steps)
         keyData = draft
         rebuildFields()
         updateActionButtonState()
@@ -1977,7 +1726,6 @@ class KeyEditorForm(
     fun validatedDraft(showErrors: Boolean = true): MutableMap<String, Any?>? {
         showValidationErrors = showErrors
         return validateAndSave(
-            selectedType,
             alphabetMainEdit,
             alphabetAltEdit,
             alphabetWeightEdit,
@@ -2050,7 +1798,6 @@ class KeyEditorForm(
     }
 
     private fun validateAndSave(
-        selectedType: String,
         alphabetMainEdit: EditText?,
         alphabetAltEdit: EditText?,
         alphabetWeightEdit: EditText?,
@@ -2074,6 +1821,16 @@ class KeyEditorForm(
         macroWeightEdit: EditText?,
         simpleWeightEdit: EditText?
     ): MutableMap<String, Any?>? {
+        val isSharedKey = selectedType == SHARED_KEY_TYPE
+        val typedLetters = readSharedLettersField()
+        val sharedLetters = typedLetters?.let(::normalizeSharedKeyLetters)
+        if ((isSharedKey && sharedLetters.isNullOrEmpty()) || (typedLetters != null && sharedLetters == null)) {
+            if (showValidationErrors) {
+                sharedLettersEdit?.error = getString(R.string.layout_editor_shared_letters_invalid)
+                sharedLettersEdit?.requestFocus()
+            }
+            return null
+        }
         if (selectedType == "AlphabetKey") {
             val main = alphabetMainEdit?.text?.toString()?.trim().orEmpty()
             val alt = alphabetAltEdit?.text?.toString()?.trim().orEmpty()
@@ -2082,28 +1839,30 @@ class KeyEditorForm(
                 if (showValidationErrors) Toast.makeText(this, R.string.text_keyboard_layout_alphabet_key_main_required, Toast.LENGTH_SHORT).show()
                 return null
             }
-            if (alt.isEmpty()) {
-                if (showValidationErrors) Toast.makeText(this, R.string.text_keyboard_layout_alphabet_key_alt_required, Toast.LENGTH_SHORT).show()
-                return null
-            }
             if (main.length != 1) {
                 if (showValidationErrors) Toast.makeText(this, getString(R.string.text_keyboard_layout_alphabet_key_main_length_invalid), Toast.LENGTH_SHORT).show()
                 return null
             }
-            if (alt.length != 1) {
+            if (alt.length > 1) {
                 if (showValidationErrors) Toast.makeText(this, getString(R.string.text_keyboard_layout_alphabet_key_alt_length_invalid), Toast.LENGTH_SHORT).show()
                 return null
             }
         }
 
-        if (selectedType == "MacroKey") {
+        if (storageType == "MacroKey") {
             val label = macroLabelEdit?.text?.toString()?.trim().orEmpty()
-            if (label.isEmpty()) {
+            if (!isSharedKey && label.isEmpty()) {
                 if (showValidationErrors) Toast.makeText(this, R.string.text_keyboard_layout_macro_key_label_required, Toast.LENGTH_SHORT).show()
                 return null
             }
+            if (isSharedKey && macroStepsOf(keyData[SLOT_TAP]).isEmpty()) {
+                if (showValidationErrors) {
+                    Toast.makeText(this, R.string.layout_editor_shared_key_send_required, Toast.LENGTH_SHORT).show()
+                }
+                return null
+            }
             val longPressLabel = macroLongPressLabelEdit?.text?.toString()?.trim().orEmpty()
-            if (macroLongPressStepsData.isNotEmpty() && longPressLabel.isEmpty()) {
+            if (macroStepsOf(keyData[SLOT_LONG_PRESS]).isNotEmpty() && longPressLabel.isEmpty()) {
                 if (showValidationErrors) Toast.makeText(this, R.string.text_keyboard_layout_longpress_label_fallback_notice, Toast.LENGTH_SHORT).show()
             }
         }
@@ -2122,13 +1881,15 @@ class KeyEditorForm(
         }
 
         val newKey = mutableMapOf<String, Any?>()
-        newKey["type"] = selectedType
+        newKey["type"] = storageType
+        appendSharedLetters(newKey, sharedLetters)
 
-        when (selectedType) {
+        when (storageType) {
             "AlphabetKey" -> {
                 val main = alphabetMainEdit?.text?.toString().orEmpty()
-                newKey["main"] = main
-                newKey["alt"] = alphabetAltEdit?.text?.toString().orEmpty()
+                putAlphabetMain(newKey, main)
+                val alt = alphabetAltEdit?.text?.toString()?.trim().orEmpty()
+                if (alt.isNotEmpty()) newKey["alt"] = alt
                 if (!disableWeightEditing) {
                     parseWeight(alphabetWeightEdit?.text?.toString())?.let { newKey["weight"] = it }
                 }
@@ -2162,26 +1923,25 @@ class KeyEditorForm(
                     ?.value
                     .orEmpty()
                 if (!target.isNullOrEmpty()) newKey["subLabel"] = target
-                appendDirectionalSwipeLabels(newKey)
+
                 if (!disableWeightEditing) {
                     parseWeight(layoutSwitchWeightEdit?.text?.toString())?.let { newKey["weight"] = it }
                 }
-                applyDirectionalSwipeDraft(newKey, nonMacroSwipeUpStepsData, nonMacroSwipeDownStepsData)
+
             }
 
             "SymbolKey" -> {
                 newKey["label"] = symbolLabelEdit?.text?.toString()?.ifEmpty { "." }.orEmpty()
-                appendDirectionalSwipeLabels(newKey)
+
                 if (!disableWeightEditing) {
                     parseWeight(symbolWeightEdit?.text?.toString())?.let { newKey["weight"] = it }
                 }
-                applyDirectionalSwipeDraft(newKey, nonMacroSwipeUpStepsData, nonMacroSwipeDownStepsData)
+
             }
 
             "MacroKey" -> {
-                val baseLabel = macroLabelEdit?.text?.toString().orEmpty()
-                newKey["label"] = baseLabel
-                appendDirectionalSwipeLabels(newKey)
+                newKey["label"] = macroLabelEdit?.text?.toString().orEmpty()
+
                 val longPressLabel = macroLongPressLabelEdit?.text?.toString().orEmpty()
                 if (longPressLabel.isNotEmpty()) newKey["longPressLabel"] = longPressLabel
                 if (!disableWeightEditing) {
@@ -2208,29 +1968,14 @@ class KeyEditorForm(
                     }
                 }
 
-                if (macroTapStepsData.isNotEmpty()) {
-                    newKey["tap"] = mapOf("macro" to macroTapStepsData)
-                } else {
-                    newKey["tap"] = mapOf(
-                        "macro" to listOf(
-                            mapOf("type" to "text", "text" to "")
-                        )
-                    )
-                }
-
-                applyDirectionalSwipeDraft(newKey, macroSwipeUpStepsData, macroSwipeDownStepsData)
-
-                if (macroLongPressStepsData.isNotEmpty()) {
-                    newKey["longPress"] = mapOf("macro" to macroLongPressStepsData)
-                }
             }
 
             "CapsKey", "ReturnKey", "BackspaceKey" -> {
-                appendDirectionalSwipeLabels(newKey)
+
                 if (!disableWeightEditing) {
                     parseWeight(simpleWeightEdit?.text?.toString())?.let { newKey["weight"] = it }
                 }
-                applyDirectionalSwipeDraft(newKey, nonMacroSwipeUpStepsData, nonMacroSwipeDownStepsData)
+
             }
 
             "CommaKey", "LanguageKey" -> {
@@ -2247,9 +1992,6 @@ class KeyEditorForm(
                 if (spaceLabel.isNotEmpty()) newKey["label"] = spaceLabel
                 val swipeLabel = nonMacroSwipeLabelEdit?.text?.toString()?.trim().orEmpty()
                 if (swipeLabel.isNotEmpty()) newKey["swipeLabel"] = swipeLabel
-                if (nonMacroSwipeStepsData.isNotEmpty()) {
-                    newKey["swipe"] = mapOf("macro" to nonMacroSwipeStepsData)
-                }
             }
 
             "NumPadKey" -> {
@@ -2295,7 +2037,10 @@ class KeyEditorForm(
             newKey["independentColor"] = independentColor
         }
 
-        preserveOrdinarySwipe(newKey)
+        appendMacroActions(newKey)
+        if (storageType == "MacroKey" && SLOT_TAP !in newKey) {
+            newKey[SLOT_TAP] = mapOf("macro" to listOf(mapOf("type" to "text", "text" to "")))
+        }
         appendColorOverrides(newKey)
 
         return newKey
@@ -2355,7 +2100,7 @@ class KeyEditorForm(
 
     private fun availableColorFields(): List<EditableColorField> {
         return editableColorFields.filter { field ->
-            field.supportedTypes?.contains(selectedType) ?: true
+            field.supportedTypes?.contains(storageType) ?: true
         }
     }
 
@@ -2380,6 +2125,7 @@ class KeyEditorForm(
         private const val SLOT_SWIPE_DOWN = "swipeDown"
         private const val SLOT_SWIPE = "swipe"
         private const val SLOT_LONG_PRESS = "longPress"
+        private val MACRO_SLOTS = setOf(SLOT_TAP, SLOT_SWIPE_UP, SLOT_SWIPE_DOWN, SLOT_LONG_PRESS, SLOT_SWIPE)
 
         @Suppress("DEPRECATION")
         private inline fun <reified T : Serializable> serializableBundleCompat(

@@ -24,7 +24,7 @@ import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [23, 35], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
+@Config(sdk = [28, 35], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
 class BundledPresetsUpgradeTest {
     @get:Rule val temp = TemporaryFolder()
     private val asset = "bundled/icon_themes/谷歌.json"
@@ -122,7 +122,7 @@ class BundledPresetsUpgradeTest {
                     org.fcitx.fcitx5.android.data.theme.ThemePreset.Watercolor, last))
         }
         assertEquals(listOf("全", "切", "复", "贴", "撤", "重", "首"),
-            rows[2].jsonArray.mapNotNull { it.jsonObject["altLabel"]?.jsonPrimitive?.content })
+            rows[2].jsonArray.mapNotNull { it.jsonObject["alt"]?.jsonPrimitive?.content })
         assertTrue(appContext.assets.open(BundledPresets.EDIT_ICON_FONT_ASSET).use {
             it.readBytes().isNotEmpty()
         })

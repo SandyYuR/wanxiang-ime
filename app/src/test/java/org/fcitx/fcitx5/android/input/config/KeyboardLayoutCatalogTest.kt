@@ -10,6 +10,34 @@ import java.io.File
 
 class KeyboardLayoutCatalogTest {
     private val rows = JsonArray(listOf(JsonArray(listOf(JsonObject(mapOf("type" to JsonPrimitive("SpaceKey")))))))
+    private fun oldSharedLabel(key: JsonObject, separator: String = " "): JsonPrimitive? =
+        (key["sharedLetters"] as? JsonArray)
+            ?.joinToString(separator) { it.jsonPrimitive.content.uppercase() }?.let(::JsonPrimitive)
+
+    private fun beforeSharedKeycaps(row: JsonElement, separator: String = " ") = JsonArray(row.jsonArray.map { entry ->
+        val key = entry.jsonObject
+        val label = oldSharedLabel(key, separator) ?: return@map key
+        buildJsonObject {
+            for ((field, value) in key) {
+                if (field == "sharedLetters") put("displayText", label) else put(field, value)
+            }
+        }
+    })
+
+    // Keep the original field order for the published row fingerprints.
+    private fun oldAlphabetRow(row: JsonElement, separator: String = " ") = JsonArray(beforeSharedKeycaps(row, separator).map { entry ->
+        val key = entry.jsonObject
+        if (key["type"] != JsonPrimitive("AlphabetKey")) return@map key
+        val main = JsonPrimitive(key.getValue("main").jsonPrimitive.content.uppercase())
+        buildJsonObject {
+            for ((field, value) in key) {
+                if (field == "displayText") continue
+                put(field, if (field == "main") main else value)
+                if (field == "alt") put("displayText", key["displayText"] ?: main)
+            }
+        }
+    })
+
     private fun keyboard(id: String, role: KeyboardRole = KeyboardRole.CHINESE) =
         KeyboardLayoutDefinition(id, id, role, rows)
     private val catalog = KeyboardLayoutCatalog(KeyboardLayoutLibrary(listOf(
@@ -28,12 +56,46 @@ class KeyboardLayoutCatalogTest {
             mapOf("other" to "builtin-number"))?.id)
     }
 
-    @Test fun asciiAndNumericContextsIgnoreChineseSchemeBindings() {
-        val bindings = mapOf("wanxiang" to "custom")
-        assertEquals("builtin-en-26", catalog.resolve(KeyboardRole.ENGLISH, "wanxiang", bindings)?.id)
-        assertEquals("builtin-number", catalog.resolve(KeyboardRole.NUMBER, "wanxiang", bindings)?.id)
-        assertEquals("builtin-en-26", catalog.resolve(KeyboardRole.CHINESE, "english-schema",
-            mapOf("english-schema" to "builtin-en-26"))?.id)
+    @Test fun schemeBindingSelectsAllGroupMembers() {
+        val companions = KeyboardCompanions("english", "number", "symbols")
+        val grouped = KeyboardLayoutCatalog(KeyboardLayoutLibrary(catalog.layouts.values.toList() + listOf(
+            keyboard("main").copy(companions = companions),
+            keyboard("english", KeyboardRole.ENGLISH),
+            keyboard("number", KeyboardRole.NUMBER),
+            keyboard("symbols", KeyboardRole.SYMBOL),
+        )))
+        val bindings = mapOf("wanxiang" to "main", "wanxiang_9key" to "builtin-zh-9")
+        assertEquals("main", grouped.resolve(KeyboardRole.CHINESE, "wanxiang", bindings)?.id)
+        assertEquals("english", grouped.resolve(KeyboardRole.ENGLISH, "wanxiang", bindings)?.id)
+        assertEquals("number", grouped.resolve(KeyboardRole.NUMBER, "wanxiang", bindings)?.id)
+        assertEquals("symbols", grouped.resolve(KeyboardRole.SYMBOL, "wanxiang", bindings)?.id)
+        assertEquals("builtin-en-26", grouped.resolve(KeyboardRole.ENGLISH, "wanxiang_9key", bindings)?.id)
+        assertEquals("builtin-number", grouped.resolve(KeyboardRole.NUMBER, "wanxiang_9key", bindings)?.id)
+        assertNull(grouped.resolve(KeyboardRole.SYMBOL, "wanxiang_9key", bindings))
+        assertEquals("builtin-en-26", grouped.resolve(KeyboardRole.ENGLISH)?.id)
+    }
+
+    @Test fun missingAndWrongRoleMembersUseDefaultAndCannotBindAsMain() {
+        val invalid = KeyboardCompanions("builtin-number", "missing", "builtin-en-26")
+        val main = keyboard("main").copy(companions = invalid)
+        val grouped = KeyboardLayoutCatalog(KeyboardLayoutLibrary(catalog.layouts.values.toList() + main))
+        assertEquals(KeyboardCompanions(), grouped.companionsFor(main))
+        val bindings = mapOf("wanxiang" to "main", "other" to "builtin-en-26")
+        assertEquals("builtin-zh-26", grouped.resolve(KeyboardRole.CHINESE, "other", bindings)?.id)
+        assertEquals("builtin-en-26", grouped.resolve(KeyboardRole.ENGLISH, "wanxiang", bindings)?.id)
+        assertEquals("builtin-number", grouped.resolve(KeyboardRole.NUMBER, "wanxiang", bindings)?.id)
+        assertNull(grouped.resolve(KeyboardRole.SYMBOL, "wanxiang", bindings))
+    }
+
+    @Test fun standaloneChineseKeyboardSurvivesReloadAndDoesNotResolveAsAGroup() {
+        val standalone = keyboard("standalone").copy(companions = null)
+        val file = KeyboardLibraryFile(library = KeyboardLayoutLibrary(catalog.layouts.values.toList() + standalone))
+        val reopened = KeyboardLayoutCatalog(Json.decodeFromString<KeyboardLibraryFile>(Json.encodeToString(file)).library)
+        assertEquals(standalone, reopened.layouts[standalone.id])
+        assertFalse(reopened.layouts.getValue(standalone.id).isGroup)
+        assertEquals(BuiltinLayoutCatalog.CHINESE_ID, reopened.resolve(
+            KeyboardRole.CHINESE, "other", mapOf("other" to standalone.id)
+        )?.id)
     }
 
     @Test fun compactPresetBottomRowsUseThe26KeyPunctuationAndSpaceActions() {
@@ -77,7 +139,11 @@ class KeyboardLayoutCatalogTest {
             assertEquals(digits.map { "KP_$it" }, rows.first().jsonArray.map {
                 it.jsonObject.getValue("sym").jsonPrimitive.content
             })
-            val previousRows = (if (id == "builtin-zh-17") rows.drop(1) else rows).toMutableList()
+            val previousRows = if (id == "builtin-zh-17") {
+                rows.drop(1).map { oldAlphabetRow(it, separator = "") }.toMutableList<JsonElement>()
+            } else {
+                rows.map { beforeSharedKeycaps(it) }.toMutableList<JsonElement>()
+            }
             val previousBottom = previousRows.last().jsonArray.toMutableList()
             for ((index, width) in mapOf(1 to 0.15, 2 to 0.12, 4 to 0.12)) {
                 previousBottom[index] = JsonObject(previousBottom[index].jsonObject + ("weight" to JsonPrimitive(width)))
@@ -98,7 +164,10 @@ class KeyboardLayoutCatalogTest {
                 customTop[0] = JsonObject(customTop[0].jsonObject + ("displayText" to JsonPrimitive("自定义")))
                 previousRows[0] = JsonArray(customTop)
                 val custom = saved(previousRows)
-                assertSame(custom, BuiltinLayoutCatalog.refreshPresetRows(custom, current))
+                val updatedRows = BuiltinLayoutCatalog.refreshPresetRows(custom, current)
+                    .content.jsonObject.getValue("default").jsonArray
+                assertEquals(previousRows.size, updatedRows.size)
+                assertEquals(customTop[0], updatedRows.first().jsonArray.first())
             }
         }
     }
@@ -150,14 +219,18 @@ class KeyboardLayoutCatalogTest {
         val preset = builtins.layouts.getValue("builtin-zh-14")
         val content = preset.content.jsonObject
         val height = JsonObject(mapOf("keyboard_height_percent" to JsonPrimitive(32)))
-        val old = preset.copy(alias = "原布局", content = JsonObject(content + ("__meta__" to height)))
+        val oldRows = JsonArray(content.getValue("default").jsonArray.map { oldAlphabetRow(it) })
+        val old = preset.copy(alias = "原布局", content = JsonObject(content + mapOf(
+            "__meta__" to height, "default" to oldRows
+        )))
         val refreshed = BuiltinLayoutCatalog.refreshPresetRows(old, preset)
         assertEquals(old.alias, refreshed.alias)
         assertEquals(JsonPrimitive(32), refreshed.content.jsonObject.getValue("__meta__").jsonObject["keyboard_height_percent"])
         assertEquals(AuxBarConfig.parse(preset.content), AuxBarConfig.parse(refreshed.content))
         val disabled = BuiltinLayoutCatalog.preserveAuxBarChoice(old, preset)
-        assertNull(AuxBarConfig.parse(disabled.content))
-        assertSame(disabled, BuiltinLayoutCatalog.refreshPresetRows(disabled, preset))
+        val updatedDisabled = BuiltinLayoutCatalog.refreshPresetRows(disabled, preset)
+        assertNull(AuxBarConfig.parse(updatedDisabled.content))
+        assertEquals(content["default"], updatedDisabled.content.jsonObject["default"])
     }
 
     @Test fun old26KeyBottomRowUpgradesOnlyWhenStillUnedited() {
@@ -191,37 +264,45 @@ class KeyboardLayoutCatalogTest {
         val previousM = Json.parseToJsonElement(
             """{"type":"AlphabetKey","main":"M","alt":";","displayText":"M","weight":0.14}"""
         )
-        val oldEditRow = JsonArray(editRow.map { entry ->
+        fun oldEditRow(useLongLabels: Boolean) = JsonArray(editRow.map { entry ->
             val key = entry.jsonObject
-            if (key["label"]?.jsonPrimitive?.content == "M") return@map previousM
-            val label = key["swipeDownLabel"]?.jsonPrimitive?.content ?: return@map key
+            val main = key["main"]?.jsonPrimitive?.content?.uppercase() ?: return@map key
+            if (main == "M") return@map previousM
+            val label = key.getValue("swipeDownLabel").jsonPrimitive.content
             val action = key.getValue("swipeDown").jsonObject.getValue("macro").jsonArray.single()
                 .jsonObject.getValue("action").jsonPrimitive.content
             assertEquals(editActions.getValue(label), action)
-            JsonObject(key + ("swipeDownLabel" to JsonPrimitive(oldLabels.getValue(label))))
+            buildJsonObject {
+                put("type", "MacroKey")
+                put("displayText", oldSharedLabel(key) ?: JsonPrimitive(main))
+                put("label", main)
+                put("swipeDownLabel", if (useLongLabels) oldLabels.getValue(label) else label)
+                put("weight", key.getValue("weight"))
+                put("tap", Json.parseToJsonElement("""{"macro":[{"type":"tap","keys":[{"fcitx":"$main"}]}]}"""))
+                put("swipeDown", key.getValue("swipeDown"))
+            }
         })
         assertEquals(oldLabels.keys.toList() + "首",
             editRow.mapNotNull { it.jsonObject["swipeDownLabel"]?.jsonPrimitive?.content })
-        val home = editRow.map { it.jsonObject }.single { it["label"]?.jsonPrimitive?.content == "M" }
+        val home = editRow.map { it.jsonObject }.single { it["main"] == JsonPrimitive("m") }
         val full = builtins.layouts.getValue(BuiltinLayoutCatalog.CHINESE_ID).content.jsonArray
         val fullM = full[full.lastIndex - 1].jsonArray.map { it.jsonObject }
-            .single { it["label"]?.jsonPrimitive?.content == "M" }
+            .single { it["main"] == JsonPrimitive("m") }
+        assertEquals(JsonPrimitive("AlphabetKey"), home["type"])
         assertFalse("alt" in home)
-        assertEquals(fullM.getValue("tap"), home.getValue("tap"))
         assertEquals(fullM.getValue("swipe"), home.getValue("swipeDown"))
         fun layoutWithRow(index: Int, row: JsonArray, from: JsonArray = rows): KeyboardLayoutDefinition {
             val replaced = from.toMutableList().apply { this[index] = row }
             return preset.copy(content = JsonObject(content + ("default" to JsonArray(replaced))))
         }
 
-        val old = layoutWithRow(editRowIndex, oldEditRow)
+        val oldRow = oldEditRow(useLongLabels = true)
+        val old = layoutWithRow(editRowIndex, oldRow)
         assertEquals(preset, BuiltinLayoutCatalog.refreshPresetRows(old, preset))
-        val recent = layoutWithRow(editRowIndex, JsonArray(editRow.map { entry ->
-            if (entry.jsonObject["label"]?.jsonPrimitive?.content == "M") previousM else entry
-        }))
+        val recent = layoutWithRow(editRowIndex, oldEditRow(useLongLabels = false))
         assertEquals(preset, BuiltinLayoutCatalog.refreshPresetRows(recent, preset))
 
-        val edited = JsonArray(oldEditRow.toMutableList().apply {
+        val edited = JsonArray(oldRow.toMutableList().apply {
             this[2] = JsonObject(this[2].jsonObject + ("swipeDownLabel" to JsonPrimitive("自定义")))
         })
         val userLayout = layoutWithRow(editRowIndex, edited)
@@ -237,7 +318,8 @@ class KeyboardLayoutCatalogTest {
     }
 
     @Test fun metadataRoundTripsWithoutAffectingResourceIdentity() {
-        val layout = keyboard("stable").copy(name = "中文26键", alias = "声笔", author = "作者")
+        val layout = keyboard("stable").copy(name = "中文26键", alias = "声笔", author = "作者",
+            uppercaseLetters = false, companions = KeyboardCompanions(numberId = "numpad"))
         val source = KeyboardLibraryFile(library = KeyboardLayoutLibrary(listOf(layout)))
         val json = Json.encodeToString(source)
         assertEquals(source, Json.decodeFromString<KeyboardLibraryFile>(json))
@@ -253,5 +335,7 @@ class KeyboardLayoutCatalogTest {
         val decoded = Json { ignoreUnknownKeys = true }.decodeFromString<KeyboardLibraryFile>(old)
         assertEquals("old", decoded.library.layouts.single().id)
         assertEquals(rows, decoded.library.layouts.single().content)
+        assertEquals(KeyboardCompanions(), decoded.library.layouts.single().companions)
+        assertTrue(decoded.library.layouts.single().uppercaseLetters)
     }
 }

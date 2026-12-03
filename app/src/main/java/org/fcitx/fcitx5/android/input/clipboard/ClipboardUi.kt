@@ -6,23 +6,25 @@ package org.fcitx.fcitx5.android.input.clipboard
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Rect
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.ViewAnimator
-import androidx.core.view.doOnLayout
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.doOnLayout
 import androidx.transition.Fade
 import androidx.transition.TransitionManager
 import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
+import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardFolder
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
@@ -63,45 +65,47 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme, private v
         setTextColor(palette.muted)
     }
 
+    private val emptyFavorites = textView {
+        setText(R.string.clipboard_empty_favorites)
+        textSize = 14f
+        gravity = gravityCenter
+        setTextColor(palette.muted)
+        setPaddingDp(16, 0, 16, 0)
+    }
+
+    private var isFavorites = false
+
     val viewAnimator = view(::ViewAnimator) {
         add(recyclerView, lParams(matchParent, matchParent))
         add(if (searchMode) noResults else emptyUi.root, lParams(matchParent, matchParent))
         add(enableUi.root, lParams(matchParent, matchParent))
+        add(emptyFavorites, lParams(matchParent, matchParent))
     }
+
+    private var selectedTab: Int? = null
+    private var onTabSelected: (Int) -> Unit = {}
 
     private val categoryButtons = linkedMapOf(
-        ClipboardCategory.All to createCategoryButton(R.string.clipboard_category_all),
-        ClipboardCategory.Favorites to createCategoryButton(R.string.clipboard_category_favorites),
-        ClipboardCategory.Local to createCategoryButton(R.string.clipboard_category_local),
-        ClipboardCategory.Media to createCategoryButton(R.string.clipboard_category_media),
-        ClipboardCategory.Remote to createCategoryButton(R.string.clipboard_category_remote)
+        ClipboardFolder.HISTORY_ID to createTab(ClipboardFolder.HISTORY_ID, ctx.getString(R.string.clipboard_category_all)),
+        ClipboardFolder.DEFAULT_ID to createTab(ClipboardFolder.DEFAULT_ID, ctx.getString(R.string.clipboard_category_favorites))
     )
 
-    val categoryBar: ViewGroup = if (searchMode) ChipGroup(ctx).apply {
-        isSingleLine = false
-        isSingleSelection = true
-        isSelectionRequired = true
-        setChipSpacingHorizontal(dp(4))
-        setChipSpacingVertical(dp(0))
-        setPaddingDp(4, 4, 4, 4)
-        clipChildren = true
-        clipToPadding = true
-        categoryButtons.values.forEach { addView(it, ViewGroup.MarginLayoutParams(wrapContent, wrapContent)) }
-    } else view(::HorizontalScrollView) {
-        isHorizontalScrollBarEnabled = false
-        add(horizontalLayout {
-            setPaddingDp(8, 8, 8, 4)
-            categoryButtons.entries.forEachIndexed { index, (_, button) ->
-                add(
-                    button,
-                    LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        dp(30)
-                    ).apply { if (index > 0) marginStart = dp(6) }
-                )
-            }
-        }, lParams(wrapContent, matchParent))
+    val addFolderButton = createCategoryButton("+").apply {
+        contentDescription = ctx.getString(R.string.clipboard_new_folder)
+        textSize = 18f
+        minWidth = ctx.dp(if (searchMode) 48 else 32)
+        if (this is Chip) isCheckable = false
+        else setPaddingDp(8, 0, 8, 0)
     }
+
+    private val categoryRow = horizontalLayout {
+        gravity = Gravity.CENTER_VERTICAL
+        setPaddingDp(if (searchMode) 4 else 8, if (searchMode) 4 else 8, if (searchMode) 4 else 8, 4)
+        categoryButtons.values.forEach { addCategoryButton(it) }
+        addCategoryButton(addFolderButton)
+    }
+
+    val categoryBar = categoryScroller(categoryRow)
 
     private val keyBorder by ThemeManager.prefs.keyBorder
     private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
@@ -135,13 +139,15 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme, private v
     }
 
     private fun setDeleteButtonShown(enabled: Boolean) {
-        deleteAllButton.visibility = if (enabled) View.VISIBLE else View.INVISIBLE
+        deleteAllButton.visibility = if (enabled && !isFavorites) View.VISIBLE else View.INVISIBLE
         searchButton.visibility = if (enabled) View.VISIBLE else View.INVISIBLE
     }
 
-    private fun createCategoryButton(textRes: Int): android.widget.TextView = if (searchMode) Chip(ctx).apply {
+    private fun createCategoryButton(label: CharSequence): TextView = if (searchMode) Chip(ctx).apply {
         id = View.generateViewId()
-        text = ctx.getString(textRes)
+        text = label
+        maxWidth = dp(160)
+        ellipsize = TextUtils.TruncateAt.END
         textSize = 13f
         isCheckable = true
         isCheckedIconVisible = false
@@ -157,7 +163,10 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme, private v
     } else textView {
         gravity = gravityCenter
         minWidth = dp(64)
-        text = ctx.getString(textRes)
+        maxWidth = dp(160)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        text = label
         textSize = 13f
         setPaddingDp(12, 0, 12, 0)
         background = categoryBackground(selected = false)
@@ -176,31 +185,66 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme, private v
         }
     )
 
-    fun setOnCategorySelectedListener(listener: (ClipboardCategory) -> Unit) {
-        categoryButtons.forEach { (category, button) ->
-            button.setOnClickListener {
-                setSelectedCategory(category)
-                listener(category)
-            }
-        }
+    private fun createTab(id: Int, name: String) = createCategoryButton(name).apply {
+        tag = id
+        setOnClickListener { onTabSelected(id) }
     }
 
-    fun setSelectedCategory(category: ClipboardCategory) {
-        (categoryBar as? ChipGroup)?.check(categoryButtons.getValue(category).id)
-        categoryButtons.forEach { (buttonCategory, button) ->
-            val selected = buttonCategory == category
+    private fun LinearLayout.addCategoryButton(button: View, index: Int = childCount) {
+        val height = if (searchMode) wrapContent else ctx.dp(30)
+        val spacing = if (searchMode) 4 else 6
+        addView(button, index, LinearLayout.LayoutParams(wrapContent, height).apply {
+            if (index > 0) marginStart = ctx.dp(spacing)
+        })
+    }
+
+    private fun categoryScroller(row: LinearLayout) = HorizontalScrollView(ctx).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(row, FrameLayout.LayoutParams(wrapContent, wrapContent))
+    }
+
+    fun setOnCategorySelectedListener(listener: (Int) -> Unit) {
+        onTabSelected = listener
+    }
+
+    fun setFavoriteFolders(folders: List<ClipboardFolder>, onLongClick: (View, ClipboardFolder) -> Unit) {
+        val oldFolderIds = categoryButtons.keys.filter { it > 0 }
+        oldFolderIds.forEach { id -> categoryButtons.remove(id)?.let(categoryRow::removeView) }
+        folders.forEach { folder ->
+            val tab = createTab(folder.id, folder.name).apply {
+                setOnLongClickListener {
+                    onLongClick(it, folder)
+                    true
+                }
+            }
+            categoryButtons[folder.id] = tab
+            categoryRow.addCategoryButton(tab, index = categoryRow.childCount - 1)
+        }
+        setSelectedTab(selectedTab)
+    }
+
+    fun setSelectedTab(id: Int?) {
+        selectedTab = id
+        isFavorites = id != null && id != ClipboardFolder.HISTORY_ID
+        categoryButtons.forEach { (buttonId, button) ->
+            val selected = buttonId == id
             button.isSelected = selected
             if (button is Chip) {
+                button.isChecked = selected
                 button.chipBackgroundColor = ColorStateList.valueOf(if (selected) palette.primary else palette.category)
                 button.chipStrokeWidth = if (selected) 0f else ctx.dp(1).toFloat()
                 button.rippleColor = ColorStateList.valueOf(if (selected)
                     ColorUtils.setAlphaComponent(palette.onPrimary, 0x30) else palette.ripple)
             } else button.background = categoryBackground(selected)
             button.setTextColor(if (selected) palette.onPrimary else palette.text)
-            if (selected && !searchMode) button.doOnLayout {
+            if (selected) button.doOnLayout {
                 if (button.isSelected) button.requestRectangleOnScreen(Rect(0, 0, button.width, button.height), true)
             }
         }
+        if (!searchMode && (viewAnimator.displayedChild == 1 || viewAnimator.displayedChild == 3)) {
+            viewAnimator.displayedChild = if (isFavorites) 3 else 1
+        }
+        setDeleteButtonShown(viewAnimator.displayedChild == 0)
     }
 
     fun switchUiByState(state: ClipboardStateMachine.State) {
@@ -214,7 +258,7 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme, private v
             }
 
             ClipboardStateMachine.State.AddMore -> {
-                viewAnimator.displayedChild = 1
+                viewAnimator.displayedChild = if (isFavorites && !searchMode) 3 else 1
                 setDeleteButtonShown(false)
             }
 

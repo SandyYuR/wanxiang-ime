@@ -13,6 +13,7 @@ import org.fcitx.fcitx5.android.core.KeyStates
 import org.fcitx.fcitx5.android.core.KeySym
 import org.fcitx.fcitx5.android.data.InputFeedbacks
 import org.fcitx.fcitx5.android.data.theme.IconTheme
+import org.fcitx.fcitx5.android.input.font.FontProviders.DEFAULT_KEY_MAIN_FONT_SIZE
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef.Appearance.Border
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef.Appearance.Variant
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
@@ -48,7 +49,7 @@ class SymbolKey(
     if (swipeLabel.isNullOrEmpty() && swipeUpLabel.isNullOrEmpty() && swipeDownLabel.isNullOrEmpty()) {
         Appearance.Text(
             displayText = symbol,
-            textSize = 23f,
+            textSize = DEFAULT_KEY_MAIN_FONT_SIZE,
             percentWidth = percentWidth,
             variant = variant,
             textColor = textColor,
@@ -64,7 +65,7 @@ class SymbolKey(
             altText = swipeUpLabel ?: if (swipeDownLabel == null) swipeLabel.orEmpty() else "",
             altText1 = swipeDownLabel,
             character = symbol,
-            textSize = 23f,
+            textSize = DEFAULT_KEY_MAIN_FONT_SIZE,
             percentWidth = percentWidth,
             variant = variant,
             textColor = textColor,
@@ -109,8 +110,8 @@ class SymbolKey(
  * 「主字符大写 Q + 显示文本大写 Q」这种合理诉求静默丢掉——编辑器存不住该字段，手改
  * 配置文件也不生效，用户只能绕道把主字符改成小写。同值不等于没有意图。
  *
- * 未设置时（字段缺失，或按方案分组但当前方案没有取值）回落到 [character]，并保留
- * 字母键固有的 Shift 大小写切换。
+ * 未设置时（字段缺失，或按方案分组但当前方案没有取值），共键显示成员字母，
+ * 普通字母键回落到 [character] 并保留固有的 Shift 大小写切换。
  *
  * @param character 实际输入的字符
  * @param punctuation 划动输入的备选字符
@@ -130,13 +131,18 @@ class AlphabetKey(
     backgroundColor: Int? = null,
     backgroundColorMonet: String? = null,
     shadowColor: Int? = null,
-    shadowColorMonet: String? = null
+    shadowColorMonet: String? = null,
+    val literalMain: Boolean = false,
+    val swipeUpLabel: String? = null,
+    val swipeDownLabel: String? = null,
+    val swipe: MacroAction? = null,
+    sharedLetters: List<String>? = null
 ) : KeyDef(
     Appearance.AltText(
-        displayText = displayText?.takeIf { it.isNotEmpty() } ?: character,
-        altText = punctuation,
+        displayText = displayText?.takeIf { it.isNotEmpty() } ?: sharedKeyDisplayText(sharedLetters) ?: character,
+        altText = swipeUpLabel ?: if (swipeDownLabel == null) punctuation else "",
         character = character,
-        textSize = 23f,
+        textSize = DEFAULT_KEY_MAIN_FONT_SIZE,
         variant = variant,
         percentWidth = weight ?: 0.1f,
         textColor = textColor,
@@ -147,19 +153,24 @@ class AlphabetKey(
         backgroundColorMonet = backgroundColorMonet,
         shadowColor = shadowColor,
         shadowColorMonet = shadowColorMonet,
-        keepDisplayTextCase = !displayText.isNullOrEmpty()
-    ),
-    setOf(
-        Behavior.Press(KeyAction.FcitxKeyAction(character)),
-        Behavior.Swipe(KeyAction.FcitxKeyAction(punctuation))
-    ),
+        keepDisplayTextCase = !displayText.isNullOrEmpty(),
+        altText1 = swipeDownLabel
+    ).apply { directionalSwipeLabels = swipeUpLabel != null || swipeDownLabel != null },
+    buildSet {
+        add(Behavior.Press(KeyAction.FcitxKeyAction(character, literalMain = literalMain)))
+        if (swipe?.hasExecutableStep() == true) {
+            add(Behavior.Swipe(legacyMacro = swipe))
+        } else if (punctuation.isNotEmpty()) {
+            add(Behavior.Swipe(KeyAction.FcitxKeyAction(punctuation)))
+        }
+    },
     popup ?: arrayOf(
-        Popup.AltPreview(character, punctuation),
+        if (punctuation.isEmpty()) Popup.Preview(character) else Popup.AltPreview(character, punctuation),
         Popup.Keyboard.Preset(character)
     ),
     // 字母键的主题图标槽位（keys.letter.<小写字母>）；标点键等非字母返回 null。
-    // 主题没配该槽位时键面行为完全不变（图标层 GONE，主字符照常显示）。
-    IconTheme.letterSlotOf(character)
+    IconTheme.letterSlotOf(character),
+    sharedLetters = sharedLetters
 )
 
 class CapsKey(
@@ -376,7 +387,7 @@ class CommaKey(
 ) : KeyDef(
     Appearance.ImageText(
         displayText = ",",
-        textSize = 23f,
+        textSize = DEFAULT_KEY_MAIN_FONT_SIZE,
         percentWidth = percentWidth,
         variant = variant,
         src = R.drawable.ic_baseline_tag_faces_24,
@@ -459,9 +470,11 @@ class SpaceKey(
     shadowColorMonet: String? = null,
     val swipe: MacroAction? = null,
     val swipeLabel: String? = null,
-    val label: String? = null
+    val label: String? = null,
+    val swipeUpLabel: String? = null,
+    val swipeDownLabel: String? = null
 ) : KeyDef(
-    if (swipeLabel.isNullOrEmpty()) {
+    if (swipeLabel.isNullOrEmpty() && swipeUpLabel.isNullOrEmpty() && swipeDownLabel.isNullOrEmpty()) {
         Appearance.Text(
             displayText = " ",
             textSize = 13f,
@@ -479,19 +492,20 @@ class SpaceKey(
     } else {
         Appearance.AltText(
             displayText = " ",
-            altText = swipeLabel,
+            altText = swipeUpLabel ?: if (swipeDownLabel == null) swipeLabel.orEmpty() else "",
             character = " ",
             textSize = 13f,
             percentWidth = percentWidth,
             border = Border.Special,
             viewId = R.id.button_space,
+            altText1 = swipeDownLabel,
             textColor = textColor,
             textColorMonet = textColorMonet,
             backgroundColor = backgroundColor,
             backgroundColorMonet = backgroundColorMonet,
             shadowColor = shadowColor,
             shadowColorMonet = shadowColorMonet
-        )
+        ).apply { directionalSwipeLabels = swipeUpLabel != null || swipeDownLabel != null }
     },
     setOf(
         Behavior.Press(KeyAction.SymAction(KeySym(FcitxKeyMapping.FcitxKey_space))),
@@ -760,14 +774,15 @@ class MacroKey(
     backgroundColor: Int? = null,
     backgroundColorMonet: String? = null,
     shadowColor: Int? = null,
-    shadowColorMonet: String? = null
+    shadowColorMonet: String? = null,
+    sharedLetters: List<String>? = null
 ) : KeyDef(
     Appearance.AltText(
-        displayText = displayText?.takeIf { it.isNotEmpty() } ?: label,
+        displayText = resolveLabel(displayText, label, sharedLetters),
         altText = if (swipeUpLabel != null || swipeDownLabel != null) swipeUpLabel.orEmpty() else altLabel.orEmpty(),
         altText1 = swipeDownLabel,
         character = character,
-        textSize = 23f,
+        textSize = DEFAULT_KEY_MAIN_FONT_SIZE,
         percentWidth = percentWidth,
         variant = variant,
         textColor = textColor,
@@ -778,19 +793,25 @@ class MacroKey(
         backgroundColorMonet = backgroundColorMonet,
         shadowColor = shadowColor,
         shadowColorMonet = shadowColorMonet,
-        keepDisplayTextCase = !displayText.isNullOrEmpty()
+        keepDisplayTextCase = !displayText.isNullOrEmpty() ||
+            (!sharedLetters.isNullOrEmpty() && customSharedMacroLabel(label, sharedLetters) != null)
         ).apply {
             directionalSwipeLabels = swipeUpLabel != null || swipeDownLabel != null
         },
     buildBehaviors(tap, swipeUp, swipeDown, swipe, longPress),
-    // Popup 候选沿用「实际显示的文本」：显式 displayText 优先，未设置时回落到标签文本，
-    // 与改动前（label 即显示文本）的候选列表保持一致。
-    buildPopup(popup, tap, displayText?.takeIf { it.isNotEmpty() } ?: label, longPress, longPressLabel),
+    buildPopup(popup, tap, resolveLabel(displayText, label, sharedLetters), longPress, longPressLabel),
     // 自定义布局里的 26 键常常写成 MacroKey 而不是 AlphabetKey，键面文字一样是 q/w/e；
     // 只给 AlphabetKey 挂图标的话，同一套主题在这些布局上就只有功能键有图标。
-    iconSlot = letterIconSlotOf(displayText?.takeIf { it.isNotEmpty() } ?: label, tap)
+    iconSlot = letterIconSlotOf(displayText?.takeIf { it.isNotEmpty() } ?: label, tap),
+    sharedLetters = sharedLetters
 ) {
     internal companion object {
+        private fun resolveLabel(displayText: String?, label: String, sharedLetters: List<String>?): String {
+            if (!displayText.isNullOrEmpty()) return displayText
+            val automatic = sharedKeyDisplayText(sharedLetters) ?: return label
+            return customSharedMacroLabel(label, sharedLetters) ?: automatic
+        }
+
         internal fun keyDisplayText(code: String): String =
             FCITX_SYMBOL_LABELS[code.lowercase()] ?: code
 
@@ -985,20 +1006,5 @@ class MacroKey(
             return popupList.toTypedArray()
         }
 
-        private fun MacroAction.hasExecutableStep(): Boolean {
-            return steps.any { step ->
-                when (step) {
-                    is MacroStep.Down -> step.keys.isNotEmpty()
-                    is MacroStep.Up -> step.keys.isNotEmpty()
-                    is MacroStep.Tap -> step.keys.isNotEmpty()
-                    is MacroStep.Text -> step.text.isNotEmpty()
-                    is MacroStep.Edit -> step.action.isNotBlank()
-                    is MacroStep.AppAction -> step.id.isNotBlank()
-                    is MacroStep.Shortcut -> true
-                    is MacroStep.LayerSwitch ->
-                        step.mode == KeyAction.LayerSwitchMode.BACK || step.target.isNotBlank()
-                }
-            }
-        }
     }
 }

@@ -29,11 +29,13 @@ import org.fcitx.fcitx5.android.core.AuxBarAction
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
 import org.fcitx.fcitx5.android.input.keyboard.LayoutVariant
 import org.fcitx.fcitx5.android.input.editing.FoxyTextEditingUi
 import org.fcitx.fcitx5.android.input.editing.TextEditingLayoutLoader
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
+import org.fcitx.fcitx5.android.input.keyboard.TextKeyView
 import org.fcitx.fcitx5.android.ui.main.settings.preview.PreviewInputMethodEntry
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 import splitties.dimensions.dp
@@ -76,7 +78,9 @@ class KeyboardPreviewManager(
     private val forcedVariantProvider: () -> LayoutVariant? = { null },
     /** Whether the layout preview should render compose-aware keys in their active state. */
     private val composingPreviewProvider: () -> Boolean = { false },
-    private val englishLayoutProvider: () -> Boolean? = { null }
+    private val englishLayoutProvider: () -> Boolean? = { null },
+    private val uppercaseLettersProvider: () -> Boolean? = { null },
+    private val layoutIdProvider: () -> String? = { null },
 ) {
     private var previewKeyboard: TextKeyboard? = null
     private var previewTextEditingView: View? = null
@@ -89,7 +93,8 @@ class KeyboardPreviewManager(
             if (key.view.width <= 0 || key.view.height <= 0 || !key.view.isShown) return@mapNotNull null
             val rect = Rect(0, 0, key.view.width, key.view.height)
             previewContainer.offsetDescendantRectToMyCoords(key.view, rect)
-            val label = (data["displayText"] as? String) ?: (data["label"] as? String)
+            val label = (key.view as? TextKeyView)?.mainText?.text?.toString()?.takeIf { it.isNotBlank() }
+                ?: (data["displayText"] as? String) ?: (data["label"] as? String)
                 ?: (data["main"] as? String) ?: (data["type"] as? String).orEmpty()
             EditorKeyBounds(EditorKeyPosition(key.row, key.key), RectF(rect), label, data["splitAfter"] == true)
         }
@@ -101,6 +106,8 @@ class KeyboardPreviewManager(
      */
     private data class PreviewSignature(
         val layoutName: String,
+        val layoutId: String?,
+        val fontGeneration: Long,
         val subModeLabel: String?,
         val effectiveSubModeKey: String?,
         val themeName: String,
@@ -110,6 +117,7 @@ class KeyboardPreviewManager(
         val forcedVariant: String?,
         val composingPreview: Boolean,
         val englishLayout: Boolean?,
+        val uppercaseLetters: Boolean?,
         val dimensions: KeyboardPreviewDimensions
     )
     private var lastPreviewSignature: PreviewSignature? = null
@@ -131,6 +139,8 @@ class KeyboardPreviewManager(
         val forcedVariant = forcedVariantProvider()
         val composingPreview = composingPreviewProvider() && layoutName != TEXT_EDITOR_LAYOUT_NAME
         val englishLayout = englishLayoutProvider()
+        val uppercaseLetters = uppercaseLettersProvider()
+        val layoutId = layoutIdProvider()
         // 正在编辑分体布局时，预览的就是那一份。它挂在**当前子布局**下面
         // （`rime:倉頡五代:__variant__:split`），与方案专用布局是并列的两条分支，必须单独解析。
         val variantEntryKey = splitEntryKey(
@@ -172,6 +182,8 @@ class KeyboardPreviewManager(
         // TextKeyboard (see E9).
         val signature = PreviewSignature(
             layoutName = layoutName,
+            layoutId = layoutId,
+            fontGeneration = FontProviders.fontGeneration,
             subModeLabel = previewSubModeLabel,
             effectiveSubModeKey = effectiveLayoutKey,
             themeName = theme.name,
@@ -180,6 +192,7 @@ class KeyboardPreviewManager(
             forcedVariant = forcedVariant?.name,
             composingPreview = composingPreview,
             englishLayout = englishLayout,
+            uppercaseLetters = uppercaseLetters,
             dimensions = dimensions
         )
         if ((previewKeyboard != null || previewTextEditingView != null) && signature == lastPreviewSignature) return
@@ -204,15 +217,16 @@ class KeyboardPreviewManager(
             if (layoutName == TEXT_EDITOR_LAYOUT_NAME) {
                 createTextEditorPreview(rows, theme, dimensions.keyboardHeightPx)
             } else {
-                TextKeyboard.withPreviewLayout(tempJson) {
-                    createKeyboardPreview(
-                        layoutName,
-                        previewSubModeLabel,
-                        forcedVariant,
-                        dimensions.keyboardHeightPx,
-                        englishLayout
-                    )
-                }
+                createKeyboardPreview(
+                    layoutName,
+                    previewSubModeLabel,
+                    forcedVariant,
+                    dimensions.keyboardHeightPx,
+                    englishLayout,
+                    uppercaseLetters,
+                    tempJson,
+                    layoutId,
+                )
             }
             if (composingPreview) previewKeyboard?.onCompositionStateChanged(true)
         } catch (e: Exception) {
@@ -362,7 +376,10 @@ class KeyboardPreviewManager(
         previewSubModeLabel: String?,
         forcedVariant: LayoutVariant?,
         keyboardHeight: Int,
-        englishLayout: Boolean?
+        englishLayout: Boolean?,
+        uppercaseLetters: Boolean?,
+        layoutJson: JsonObject,
+        layoutId: String?,
     ) {
         val theme = ThemeManager.activeTheme
 
@@ -377,8 +394,11 @@ class KeyboardPreviewManager(
             base = TextKeyboard.ime
         )
 
-        previewKeyboard = TextKeyboard(context, theme, previewIme, isPreview = true,
-            previewEnglishLayout = englishLayout).apply {
+        previewKeyboard = TextKeyboard(
+            context, theme, previewIme, isPreview = true,
+            previewEnglishLayout = englishLayout, previewUppercaseLetters = uppercaseLetters,
+            previewLayout = layoutJson, previewLayoutId = layoutId,
+        ).apply {
             // 形态覆盖要在 [onAttach]/[refreshStyle] **之前**设好：预览容器宽度永远够不到
             // 分体阈值，不覆盖的话第一趟布局就会退回竖屏停靠，多一次重建不说，那一帧的
             // 按键位置也是错的。

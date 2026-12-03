@@ -6,7 +6,6 @@ package org.fcitx.fcitx5.android.input.keyboard
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -147,12 +146,10 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
     }
 
     private fun enforceNonFocusable() {
-        // Clickable views on API 26+ may be promoted to FOCUSABLE_AUTO by framework.
+        // Clickable views may be promoted to FOCUSABLE_AUTO by framework.
         // Keep gesture-only buttons out of focus navigation so hardware/macro keys
         // won't leave any focused/selected visual state on Kawaii bar.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            focusable = View.NOT_FOCUSABLE
-        }
+        focusable = View.NOT_FOCUSABLE
         isFocusable = false
         isFocusableInTouchMode = false
         if (hasFocus()) clearFocus()

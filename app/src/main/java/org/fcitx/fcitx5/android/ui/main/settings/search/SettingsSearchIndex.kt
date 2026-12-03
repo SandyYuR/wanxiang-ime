@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.ui.main.settings.search
 
 import android.app.Activity
 import android.content.Context
+import androidx.annotation.IdRes
 import androidx.annotation.StringRes
 import androidx.core.os.ConfigurationCompat
 import java.util.Locale
@@ -49,7 +50,9 @@ data class SettingsSearchEntry(
      *
      * 键由 [SettingsSearchIndex.preferenceKeys] 按标题统一映射，见那里的说明。
      */
-    val preferenceKey: String? = null
+    val preferenceKey: String? = null,
+    /** 首页悬浮操作的视图 ID，搜索结果回到该操作入口。 */
+    @IdRes val homeActionId: Int? = null,
 ) {
     private var cachedLocale: String? = null
     private var cachedSearchText = ""
@@ -162,7 +165,6 @@ object SettingsSearchIndex {
         R.string.popup_on_key_press to "popup_on_key_press",
         R.string.keyboard_long_press_delay to "keyboard_long_press_delay",
         R.string.swipe_symbol_behavior to "swipe_symbol_behavior",
-        R.string.keep_keyboard_letters_uppercase to "keep_keyboard_letters_uppercase",
         R.string.reset_keyboard_on_focus_change to "reset_keyboard_on_focus_change",
         R.string.space_long_press_behavior to "space_long_press_behavior",
         R.string.space_swipe_move_cursor to "space_swipe_move_cursor",
@@ -236,6 +238,7 @@ object SettingsSearchIndex {
         R.string.hide_unsupported_emojis to "hide_unsupported_emojis",
         R.string.default_emoji_skin_tone to "default_emoji_skin_tone",
         R.string.symbol_panel_style to "symbol_panel_style",
+        R.string.symbol_recent_frequency to "symbol_recent_frequency",
 
         /* 文本编辑 */
         R.string.text_editing_style to "text_editing_style",
@@ -307,8 +310,16 @@ object SettingsSearchIndex {
         // The single Rime engine settings entry.
         SettingsSearchEntry(
             R.string.rime_settings, P_RIME,
-            listOf("rime", "zhongzhouyun", "中州韵", "方案", "schema", "预编辑", "preedit", "部署", "deploy"),
+            listOf("rime", "zhongzhouyun", "中州韵", "方案", "schema", "预编辑", "preedit"),
             route = rimeRoute(context)
+        ),
+        SettingsSearchEntry(
+            R.string.reload_config, P_RIME, listOf("部署", "deploy", "redeploy"),
+            homeActionId = R.id.settings_rime_redeploy
+        ),
+        SettingsSearchEntry(
+            R.string.rime_sync_user_dictionary, P_RIME, listOf("同步", "词典同步", "sync", "synchronize"),
+            homeActionId = R.id.settings_rime_sync
         ),
         SettingsSearchEntry(
             R.string.rime_engine_variants_title, P_ENGINE,
@@ -655,11 +666,6 @@ object SettingsSearchIndex {
             route = keyboard(BEHAVIOR)
         ),
         SettingsSearchEntry(
-            R.string.keep_keyboard_letters_uppercase, P_KEYBOARD,
-            listOf("uppercase", "大写", "daxie"),
-            route = keyboard(BEHAVIOR)
-        ),
-        SettingsSearchEntry(
             R.string.reset_keyboard_on_focus_change, P_KEYBOARD,
             listOf("focus", "焦点", "jiaodian", "切换"),
             route = keyboard(BEHAVIOR)
@@ -898,14 +904,9 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             R.string.keyboard_library_title, P_LAYOUT,
             listOf("layout manager", "layout editor", "布局管理", "布局文件",
-                "键盘定义", "布局编辑", "自定义键盘"),
+                "键盘定义", "布局编辑", "自定义键盘", "键盘组", "数字键盘", "符号键盘"),
             route = keyboard(EDITORS),
             preferenceKey = "tool_text_layout_manager"
-        ),
-        SettingsSearchEntry(
-            R.string.numeric_layout_override_title, P_LAYOUT,
-            listOf("numeric", "数字键盘", "shuzi", "数字布局"),
-            route = keyboard(EDITORS)
         ),
         SettingsSearchEntry(
             R.string.web_editor_bridge_title, P_LAYOUT,
@@ -1050,6 +1051,11 @@ object SettingsSearchIndex {
                 "panel style", "layout", "gboard", "foxy", "sidebar", "bottom bar",
                 "面板风格", "风格", "布局", "左侧分组栏", "底部栏", "底栏"
             ),
+            route = SettingsRoute.Symbol
+        ),
+        SettingsSearchEntry(
+            R.string.symbol_recent_frequency, P_ANDROID,
+            listOf("recent symbols", "frequency", "调频", "最近使用", "点击次数"),
             route = SettingsRoute.Symbol
         ),
         SettingsSearchEntry(

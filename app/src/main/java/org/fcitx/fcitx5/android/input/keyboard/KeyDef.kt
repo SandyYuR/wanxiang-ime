@@ -7,18 +7,79 @@ package org.fcitx.fcitx5.android.input.keyboard
 import android.graphics.Typeface
 import androidx.annotation.DrawableRes
 import org.fcitx.fcitx5.android.data.InputFeedbacks
+import org.fcitx.fcitx5.android.data.theme.IconTheme
 
 open class KeyDef(
     val appearance: Appearance,
-    val behaviors: Set<Behavior>,
+    behaviors: Set<Behavior>,
     val popup: Array<Popup>? = null,
     /**
      * Icon theme slot name for this key's icon override.
      * When non-null and the active IconTheme provides a value,
      * it replaces the built-in drawable resource.
      */
-    val iconSlot: String? = null
+    val iconSlot: String? = null,
+    sharedLetters: List<String>? = null
 ) {
+    var behaviors: Set<Behavior> = behaviors
+        private set
+
+    internal data class LayoutMacros(
+        val tap: MacroAction?,
+        val swipeUp: MacroAction?,
+        val swipeDown: MacroAction?,
+        val longPress: MacroAction?
+    ) {
+        val anySwipe: MacroAction? get() = swipeUp ?: swipeDown
+
+        fun swipeFor(totalY: Int): MacroAction? = when {
+            totalY < 0 -> swipeUp
+            totalY > 0 -> swipeDown
+            else -> null
+        }
+    }
+
+    internal var layoutMacros: LayoutMacros? = null
+        private set
+
+    internal fun applyLayoutMacros(tap: MacroAction?, up: MacroAction?, down: MacroAction?, long: MacroAction?) {
+        val macros = LayoutMacros(
+            tap?.takeIf { it.hasExecutableStep() },
+            up?.takeIf { it.hasExecutableStep() },
+            down?.takeIf { it.hasExecutableStep() },
+            long?.takeIf { it.hasExecutableStep() }
+        )
+        if (macros.tap == null && macros.anySwipe == null && macros.longPress == null) return
+        layoutMacros = macros
+        // MacroKey already builds these behaviors and its specialized long-press picker.
+        if (this is MacroKey) return
+        val replaceSwipe = macros.anySwipe != null && this !is SpaceKey && this !is MiniSpaceKey && this !is BackspaceKey
+        val defaults = behaviors
+        behaviors = buildSet {
+            for (behavior in defaults) {
+                val replaced = when (behavior) {
+                    is Behavior.Press, is Behavior.DoubleTap -> macros.tap != null
+                    is Behavior.LongPress, is Behavior.Repeat -> macros.longPress != null
+                    is Behavior.Swipe -> replaceSwipe
+                }
+                if (!replaced) add(behavior)
+            }
+            macros.tap?.let { add(Behavior.Press(it)) }
+            macros.longPress?.let { add(Behavior.LongPress(it)) }
+            if (replaceSwipe) {
+                val previous = defaults.filterIsInstance<Behavior.Swipe>().firstOrNull()
+                add(Behavior.Swipe(
+                    action = previous?.action,
+                    downAction = previous?.downAction,
+                    upMacro = macros.swipeUp ?: previous?.upMacro,
+                    downMacro = macros.swipeDown ?: previous?.downMacro,
+                    legacyMacro = previous?.legacyMacro,
+                    overrideDefaults = true
+                ))
+            }
+        }
+    }
+
     /**
      * Optional per-row height percentage hint contributed by this key.
      * The effective row height is the max value among keys in the same row.
@@ -67,8 +128,22 @@ open class KeyDef(
      */
     var iconSlotOverride: String? = null
 
-    /** 实际生效的图标槽位：布局里点名的优先，否则回落到键型自带的。 */
-    val effectiveIconSlot: String? get() = iconSlotOverride ?: iconSlot
+    // A missing field allows built-in defaults to be added. An empty list explicitly opts out.
+    val sharedLetters: List<String>? = sharedLetters?.let(::normalizeSharedKeyLetters)
+    private val sharedLetterIconSlots = this.sharedLetters?.mapNotNull { IconTheme.letterSlotOf(it) }.orEmpty()
+
+    val effectiveIconSlot: String?
+        get() = iconSlotOverride ?: iconSlot.takeIf { sharedLetterIconSlots.isEmpty() }
+
+    val effectiveSharedLetterSlots: List<String>
+        get() = if (iconSlotOverride == null) sharedLetterIconSlots else emptyList()
+
+    internal fun automaticSharedKeyLabel(uppercase: Boolean): String? {
+        if (sharedLetters.isNullOrEmpty()) return null
+        val text = appearance as? Appearance.AltText ?: return null
+        if (text.keepDisplayTextCase) return null
+        return if (uppercase) text.displayText.uppercase() else text.displayText
+    }
 
     sealed class Appearance(
         val percentWidth: Float,
